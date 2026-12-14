@@ -2,6 +2,7 @@
 /*
  * Сервер «Убежища»: статика, REST для паков и WebSocket для мультиплеера.
  *   node server.js            — порт 3000 (или PORT из окружения)
+ * Переменные окружения: PORT, HOST, USER_PACKS_DIR (куда сохранять опубликованные паки).
  */
 const http = require('http');
 const fs = require('fs');
@@ -20,9 +21,10 @@ const MIME = {
   '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2'
 };
 
-function createServer({ packsDir = path.join(__dirname, 'packs') } = {}) {
-  const store = new PackStore(packsDir);
+function createServer({ packsDir = path.join(__dirname, 'packs'), userPacksDir } = {}) {
+  const store = new PackStore(packsDir, { userDir: userPacksDir });
   const rooms = new Map();
+  const startedAt = Date.now();
 
   // ---------- HTTP ----------
   function sendJson(res, code, data) {
@@ -84,6 +86,8 @@ function createServer({ packsDir = path.join(__dirname, 'packs') } = {}) {
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
+    // проверка живости для хостинга (Render и т. п.)
+    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, rooms: rooms.size, packs: store.entries.size, uptime: Math.round((Date.now() - startedAt) / 1000) });
     if (url.pathname.startsWith('/api/')) return void api(req, res, url);
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
     serveStatic(req, res, url.pathname);
@@ -209,7 +213,7 @@ function createServer({ packsDir = path.join(__dirname, 'packs') } = {}) {
 if (require.main === module) {
   const PORT = parseInt(process.env.PORT, 10) || 3000;
   const HOST = process.env.HOST || '0.0.0.0';
-  const { server, wss, store } = createServer();
+  const { server, wss, store } = createServer({ userPacksDir: process.env.USER_PACKS_DIR || undefined });
   const onListenError = (e) => {
     if (e.code === 'EADDRINUSE') {
       console.error(`\n  Порт ${PORT} уже занят — скорее всего, сервер уже запущен в другом окне.`);

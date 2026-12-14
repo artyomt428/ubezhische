@@ -1,0 +1,31 @@
+# Render Blueprint для «Убежища».
+# Подключение: Render Dashboard → New → Blueprint → выбрать этот репозиторий.
+# Документация формата: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: ubezhische
+    runtime: node
+    plan: free              # бесплатный план: засыпает через 15 мин без посетителей, диска нет
+    region: frankfurt       # oregon | ohio | virginia | frankfurt | singapore (менять нельзя после создания)
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit   # передеплой на каждый пуш в ветку
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # PORT Render задаёт сам, HOST по умолчанию 0.0.0.0 — их указывать не нужно.
+
+    # Опубликованные из конструктора паки на бесплатном плане хранятся до
+    # перезапуска/передеплоя. Чтобы они не пропадали, перейдите на платный план
+    # (например, plan: starter) и раскомментируйте постоянный диск:
+    #
+    # disk:
+    #   name: user-packs
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    #
+    # и добавьте в envVars:
+    #
+    #   - key: USER_PACKS_DIR
+    #     value: /var/data/packs

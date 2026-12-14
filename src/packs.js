@@ -5,6 +5,7 @@
  *   packs/user/*.json|*.xml    — паки, опубликованные из конструктора
  * Для опубликованных паков хранится хеш «ключа автора» (packs/user/.owners.json),
  * чтобы чужой пак с тем же id нельзя было перезаписать или удалить.
+ * Папку пользовательских паков можно вынести на постоянный диск (userDir / USER_PACKS_DIR).
  */
 const fs = require('fs');
 const path = require('path');
@@ -14,9 +15,9 @@ const Core = require('../public/js/pack-core.js');
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 class PackStore {
-  constructor(dir) {
+  constructor(dir, { userDir } = {}) {
     this.builtinDir = path.join(dir, 'builtin');
-    this.userDir = path.join(dir, 'user');
+    this.userDir = userDir ? path.resolve(userDir) : path.join(dir, 'user');
     fs.mkdirSync(this.builtinDir, { recursive: true });
     fs.mkdirSync(this.userDir, { recursive: true });
     this.ownersFile = path.join(this.userDir, '.owners.json');

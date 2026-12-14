@@ -9,7 +9,7 @@
     "test": "node test/simulate.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=18 <25"
   },
   "dependencies": {
     "ws": "^8.18.0"

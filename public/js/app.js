@@ -37,6 +37,9 @@
   }
   function raw(m) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(m)); }
   function send(m) { if (S.open) raw(m); else S.queue.push(m); }
+  // пока игрок в комнате, раз в 4 минуты шлём пинг: бесплатный хостинг (Render и т. п.)
+  // усыпляет сервер без входящих сообщений, а обсуждение голосом может идти долго
+  setInterval(() => { if (S.open && S.session) raw({ t: 'ping' }); }, 4 * 60 * 1000);
 
   function updateConn() {
     $('#conn').classList.toggle('on', S.open);

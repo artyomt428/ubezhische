@@ -301,6 +301,37 @@
     toast('Пак удалён с сервера (черновик в браузере остался)', 'ok');
   }
 
+  // восстановление: публикуем паки из файла выгрузки (или отдельных файлов паков)
+  async function importPacks(files) {
+    const packs = [], report = [];
+    for (const f of files) {
+      try { packs.push(...Core.parsePackFile(await f.text())); }
+      catch (e) { report.push({ name: f.name, ok: false, msg: 'не читается: ' + e.message }); }
+    }
+    if (!packs.length && !report.length) return;
+    const keys = kv.get(KKEY) || {};
+    for (const pack of packs) {
+      const label = `«${pack.name || pack.id}» (${pack.id})`;
+      const v = Core.validatePack(pack);
+      if (v.errors.length) { report.push({ name: label, ok: false, msg: v.errors[0] }); continue; }
+      try {
+        const r = await fetch('/api/packs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pack, key: keys[pack.id] }) });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'ошибка сервера');
+        keys[data.id] = data.key;
+        report.push({ name: label, ok: true });
+      } catch (e) { report.push({ name: label, ok: false, msg: e.message }); }
+    }
+    kv.set(KKEY, keys);
+    await refreshServerPacks();
+    if (E.section === 'check') render();
+    const okN = report.filter((x) => x.ok).length;
+    openModal(`<h3>Загрузка паков</h3>
+      <p>Опубликовано: <b>${okN}</b> из ${report.length}.</p>
+      <ul class="import-report">${report.map((x) => `<li class="${x.ok ? 'ok' : 'err'}">${x.ok ? '✓' : '✗'} ${esc(x.name)}${x.msg ? ` — <span class="dim">${esc(x.msg)}</span>` : ''}</li>`).join('')}</ul>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn primary" data-act="modal-close">Готово</button></div>`);
+  }
+
   // ---------- действия ----------
   function sectionKey() { return E.section; }
   function curCat() { return E.pack.categories[+E.section.slice(4)]; }
@@ -457,6 +488,11 @@
     renderNav();
   });
 
+  $('#import-file').addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (files.length) importPacks(files);
+  });
   $('#open-file').addEventListener('change', (e) => {
     const f = e.target.files[0];
     e.target.value = '';

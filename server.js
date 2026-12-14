@@ -42,6 +42,14 @@ function createServer({ packsDir = path.join(__dirname, 'packs'), userPacksDir }
 
   async function api(req, res, url) {
     const parts = url.pathname.split('/').filter(Boolean); // ['api', 'packs', id?]
+    // выгрузка паков одним файлом: опубликованные, с ?all=1 — вместе со встроенными
+    if (parts[1] === 'export' && parts.length === 2 && req.method === 'GET') {
+      const all = url.searchParams.get('all') === '1';
+      const packs = [...store.entries.values()].filter((e) => all || !e.builtin).map((e) => e.pack);
+      const day = new Date().toISOString().slice(0, 10);
+      res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="ubezhische-packs-${day}.json"` });
+      return res.end(Core.toBundle(packs));
+    }
     if (parts[1] !== 'packs' || parts.length > 3) return sendJson(res, 404, { error: 'Не найдено' });
     const id = parts[2] ? decodeURIComponent(parts[2]) : null;
     try {

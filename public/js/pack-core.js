@@ -377,6 +377,23 @@
 
   function toJSON(pack) { return JSON.stringify(pack, null, 2) + '\n'; }
 
+  // ---------- набор паков (выгрузка/восстановление одним файлом) ----------
+  var BUNDLE_FORMAT = 'bunker-pack-bundle';
+  function toBundle(packs) {
+    return JSON.stringify({ format: BUNDLE_FORMAT, version: 1, exported: new Date().toISOString(), packs: packs }, null, 2) + '\n';
+  }
+  // Принимает файл набора, одиночный пак (JSON или XML) или массив паков; возвращает массив нормализованных паков.
+  function parsePackFile(text) {
+    var s = String(text || '').replace(/^﻿/, '').trim();
+    if (s.charAt(0) === '<') return [parsePackText(s)];
+    var raw;
+    try { raw = JSON.parse(s); } catch (e) { throw new Error('JSON: ' + e.message); }
+    var list = Array.isArray(raw) ? raw : raw && raw.format === BUNDLE_FORMAT ? raw.packs : null;
+    if (!list) return [normalizePack(raw)];
+    if (!Array.isArray(list)) throw new Error('В наборе нет списка паков');
+    return list.map(function (p) { return normalizePack(p); });
+  }
+
   // ---------- план голосований (общий для сервера и лобби) ----------
   // Возвращает массив длиной rounds + 1: plan[r] — сколько изгнаний в раунде r.
   // Режимы (settings.voteMode):
@@ -414,7 +431,7 @@
   }
 
   return {
-    planVotes: planVotes,
+    planVotes: planVotes, BUNDLE_FORMAT: BUNDLE_FORMAT, toBundle: toBundle, parsePackFile: parsePackFile,
     FORMAT: FORMAT, VERSION: VERSION, LIMITS: LIMITS, ID_RE: ID_RE, EFFECTS: EFFECTS, TARGETS: TARGETS,
     slug: slug, expandTemplate: expandTemplate, normalizePack: normalizePack, validatePack: validatePack,
     mergePacks: mergePacks, summarize: summarize, describeEffect: describeEffect,

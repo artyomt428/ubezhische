@@ -67,6 +67,29 @@ async function testRest(base) {
   ok(res.status === 400, 'чужой ключ не перезаписывает пак');
   res = await fetch(base + '/api/packs', { method: 'POST', body: JSON.stringify({ xml: Core.toXML(Core.normalizePack({ ...pack, name: 'Тестовый 2' })), key: saved.key }) });
   ok(res.ok, 'обновление пака автором (через XML)');
+  // выгрузка одним файлом и восстановление
+  res = await fetch(base + '/api/export');
+  ok(/attachment; filename="ubezhische-packs-/.test(res.headers.get('content-disposition') || ''), 'выгрузка отдаётся файлом');
+  const bundleText = await res.text();
+  const bundled = Core.parsePackFile(bundleText);
+  ok(bundled.length === 1 && bundled[0].id === 'test-pack' && bundled[0].name === 'Тестовый 2', 'в выгрузке только опубликованные паки');
+  const allPacks = Core.parsePackFile(await (await fetch(base + '/api/export?all=1')).text());
+  ok(allPacks.some((p) => p.id === 'base-ru') && allPacks.some((p) => p.id === 'test-pack'), 'выгрузка ?all=1 со встроенными');
+  ok(Core.parsePackFile(Core.toXML(bundled[0]))[0].id === 'test-pack', 'parsePackFile читает одиночный XML');
+  ok(Core.parsePackFile(JSON.stringify(bundled[0]))[0].id === 'test-pack', 'parsePackFile читает одиночный JSON');
+  // «деплой»: сервер с пустой папкой пользовательских паков, восстанавливаем из выгрузки
+  {
+    const fresh = createServer({ userPacksDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ubezh-restore-')) });
+    await new Promise((r) => fresh.server.listen(0, '127.0.0.1', r));
+    const b2 = `http://127.0.0.1:${fresh.server.address().port}`;
+    ok(!(await (await fetch(b2 + '/api/packs')).json()).some((p) => p.id === 'test-pack'), 'после «деплоя» пака нет');
+    for (const p of bundled) {
+      const r2 = await fetch(b2 + '/api/packs', { method: 'POST', body: JSON.stringify({ pack: p, key: saved.key }) });
+      ok(r2.ok, 'пак из выгрузки публикуется заново');
+    }
+    ok((await (await fetch(b2 + '/api/packs')).json()).some((p) => p.id === 'test-pack' && p.name === 'Тестовый 2'), 'пак восстановлен');
+    fresh.server.close();
+  }
   res = await fetch(base + '/api/packs', { method: 'POST', body: JSON.stringify({ pack: { ...pack, id: 'base-ru' } }) });
   ok(res.status === 400, 'нельзя занять id встроенного пака');
   res = await fetch(base + '/api/packs/test-pack', { method: 'DELETE', headers: { 'x-pack-key': 'wrong' } });

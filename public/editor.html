@@ -20,6 +20,9 @@
     <label class="btn sm">Открыть файл…<input type="file" id="open-file" accept=".json,.xml,application/json,text/xml" hidden></label>
     <select id="server-packs" class="input sm" style="width:auto;max-width:260px"></select>
     <button class="btn sm" data-act="load-server">Открыть с сервера</button>
+    <span class="tb-sep"></span>
+    <a class="btn sm" href="/api/export" download title="Скачать все опубликованные на сервере паки одним файлом — например, перед деплоем">⇩ Выгрузить паки</a>
+    <label class="btn sm" title="Опубликовать паки из файла выгрузки (или отдельные файлы паков) обратно на сервер">⇧ Загрузить паки…<input type="file" id="import-file" accept=".json,.xml,application/json,text/xml" multiple hidden></label>
     <span class="grow"></span>
     <button class="btn sm" data-act="download-json">Скачать JSON</button>
     <button class="btn sm" data-act="download-xml">Скачать XML</button>

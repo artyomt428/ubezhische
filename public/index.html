@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Убежище — игра на выживание</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f0a83a'/%3E%3Cpath d='M6 26V14L16 7l10 7v12h-6v-7h-8v7z' fill='%231b1408'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div id="banner" class="banner hidden"></div>
+  <header class="topbar">
+    <a class="logo" href="/"><span class="mark">#</span>УБЕЖИЩЕ</a>
+    <div id="room-info" class="row"></div>
+    <div class="spacer"></div>
+    <span class="row small muted" title="Соединение с сервером" style="gap:6px"><span id="conn" class="conn"></span><span id="conn-text">нет связи</span></span>
+    <a class="btn sm ghost hide-sm" href="/editor" target="_blank" rel="noopener">Конструктор паков</a>
+    <button id="leave-btn" class="btn sm danger hidden" data-act="leave">Выйти</button>
+  </header>
+  <main id="screen"></main>
+  <div id="modal" class="modal hidden"></div>
+  <div id="toast"></div>
+  <script src="/js/pack-core.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

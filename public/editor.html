@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Конструктор паков — Убежище</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f0a83a'/%3E%3Cpath d='M6 26V14L16 7l10 7v12h-6v-7h-8v7z' fill='%231b1408'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="logo" href="/"><span class="mark">#</span>УБЕЖИЩЕ</a>
+    <span class="badge accent">конструктор паков</span>
+    <div class="spacer"></div>
+    <span id="save-state" class="small dim"></span>
+    <a class="btn sm ghost" href="/">К игре</a>
+  </header>
+  <div class="toolbar">
+    <button class="btn sm" data-act="new">Новый пак</button>
+    <label class="btn sm">Открыть файл…<input type="file" id="open-file" accept=".json,.xml,application/json,text/xml" hidden></label>
+    <select id="server-packs" class="input sm" style="width:auto;max-width:260px"></select>
+    <button class="btn sm" data-act="load-server">Открыть с сервера</button>
+    <span class="grow"></span>
+    <button class="btn sm" data-act="download-json">Скачать JSON</button>
+    <button class="btn sm" data-act="download-xml">Скачать XML</button>
+    <button class="btn sm primary" data-act="publish">Опубликовать на сервер</button>
+  </div>
+  <div class="editor">
+    <nav class="panel tight nav" id="nav"></nav>
+    <section id="content" class="stack"></section>
+  </div>
+  <div id="modal" class="modal hidden"></div>
+  <div id="toast"></div>
+  <script src="/js/pack-core.js"></script>
+  <script src="/js/editor.js"></script>
+</body>
+</html>

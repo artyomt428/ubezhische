@@ -17,6 +17,15 @@ const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
 
 // ---------------- формат паков ----------------
 function testFormat() {
+  // план голосований
+  const pv = (total, rounds, s) => Core.planVotes(total, rounds, s).slice(1).join(',');
+  assert.strictEqual(pv(4, 5, {}), '0,1,1,1,1'); checks++;
+  assert.strictEqual(pv(4, 5, { voteFrom: 4 }), '0,0,0,2,2'); checks++;
+  assert.strictEqual(pv(4, 5, { voteMode: 'final' }), '0,0,0,0,4'); checks++;
+  assert.strictEqual(pv(4, 5, { voteMode: 'custom', votePlan: [0, 1, 0, 1, 0] }), '0,1,0,1,2', 'остаток добирается в последнем раунде'); checks++;
+  assert.strictEqual(pv(4, 5, { voteMode: 'custom', votePlan: [3, 3, 3] }), '3,1,0,0,0', 'лишнее по плану обрезается'); checks++;
+  assert.strictEqual(pv(3, 1, { voteFrom: 5 }), '3'); checks++;
+  assert.strictEqual(pv(0, 5, { voteMode: 'final' }), '0,0,0,0,0'); checks++;
   for (const f of fs.readdirSync(path.join(ROOT, 'packs/builtin'))) {
     const pack = Core.parsePackText(fs.readFileSync(path.join(ROOT, 'packs/builtin', f), 'utf8'));
     ok(!Core.validatePack(pack).errors.length, `пак ${f} валиден`);
@@ -74,6 +83,7 @@ class Bot {
     this.url = url; this.name = name; this.opts = opts;
     this.state = null; this.token = null; this.code = null; this.errors = [];
     this.waiters = [];
+    this.voteRounds = new Set(); // в каких раундах было голосование
   }
   connect() {
     return new Promise((resolve) => {
@@ -86,7 +96,11 @@ class Bot {
   onMsg(m) {
     if (m.t === 'joined') { this.token = m.token; this.code = m.code; this.id = m.playerId; }
     if (m.t === 'error') { this.errors.push(m.message); setTimeout(() => this.state && this.act(), 5); }
-    if (m.t === 'state') { this.state = m.state; this.check(); this.act(); }
+    if (m.t === 'state') {
+      this.state = m.state;
+      if (m.state.phase === 'voting' && m.state.game) this.voteRounds.add(m.state.game.round);
+      this.check(); this.act();
+    }
     for (const w of this.waiters.splice(0)) w(m);
   }
   next(pred) { return new Promise((res) => { const f = (m) => (pred(m) ? res(m) : this.waiters.push(f)); this.waiters.push(f); }); }
@@ -189,6 +203,13 @@ async function playGame(base, n, settings) {
   ok(g.participants.every((p) => p.cards.every((c) => c.revealed && c.text)), 'в финале всё раскрыто');
   const unexpected = bots.flatMap((b) => b.errors).filter((e) => !/Нечего раскрывать|нет характеристики|Нужно хотя бы две|Все карты бункера|нет другой катастрофы|Сейчас не|только во время|Голосуют только|Изгнанные|Выберите|изгнанн|У одного из игроков|иммунитет|Сейчас нет голосования|уже использована|уже раскрыт|Карта не найдена|не ваш ход|Идёт раскрытие|нечего продолжать/.test(e));
   ok(!unexpected.length, 'неожиданные ошибки: ' + unexpected.join(' | '));
+  // план голосований соблюдается: в раундах с нулём по плану голосования не было
+  const vr = [...host.voteRounds];
+  if (settings.voteMode === 'final') ok(vr.every((r) => r === settings.rounds), `final: голосования в раундах ${vr}`);
+  if (settings.voteMode === 'custom') {
+    for (const r of vr) ok(r === settings.rounds || (settings.votePlan[r - 1] | 0) > 0, `custom: лишнее голосование в раунде ${r} (${vr})`);
+  }
+  if (!settings.voteMode || settings.voteMode === 'auto') ok(vr.every((r) => r >= Math.min(settings.voteFrom || 2, settings.rounds)), `auto: голосование раньше раунда ${settings.voteFrom || 2} (${vr})`);
   // возврат в лобби и вторая партия возможны
   host.send({ t: 'newGame' });
   await host.next((m) => m.t === 'state' && m.state.phase === 'lobby');
@@ -212,8 +233,9 @@ async function playGame(base, n, settings) {
 
   const settings = { rounds: 5, actionsPerPlayer: 2, packs: ['base-ru', 'space-expansion'] };
   for (const n of [2, 3, 4, 6, 8, 12, 16]) {
-    for (let k = 0; k < 3; k++) {
-      const r = await playGame(base, n, { ...settings, tieBreak: k === 2 ? 'none' : 'random', rounds: k === 1 ? 3 : 5 });
+    for (let k = 0; k < 6; k++) {
+      const vote = [{}, {}, {}, { voteMode: 'final' }, { voteMode: 'custom', votePlan: [1, 0, 2, 0, 0] }, { voteMode: 'auto', voteFrom: 4 }][k];
+      const r = await playGame(base, n, { ...settings, tieBreak: k === 2 ? 'none' : 'random', rounds: k === 1 ? 3 : 5, ...vote });
       if (k === 0) console.log(`✓ партия на ${n}: раундов ${r.rounds}, в бункере ${r.alive}/${r.capacity}`);
     }
   }

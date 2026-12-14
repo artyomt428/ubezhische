@@ -229,20 +229,58 @@
         <div class="panel stack" id="lobby-settings"></div>
       </div>`;
     $('#lobby-settings').addEventListener('change', onSettingChange);
+    // пока поле в фокусе, панель не перерисовывается — догоняем свежее состояние, когда фокус ушёл
+    $('#lobby-settings').addEventListener('focusout', () => setTimeout(() => {
+      const panel = $('#lobby-settings');
+      if (panel && S.state && S.state.phase === 'lobby' && !panel.contains(document.activeElement)) renderLobby(S.state);
+    }, 0));
   }
 
-  function planPreview(st) {
+  function lobbyMath(st) {
     const n = st.players.filter((p) => !p.spectator && !p.left).length;
     const s = st.settings;
-    if (n < 2) return 'Нужно минимум 2 игрока (лучше 6–16).';
     const cap = Math.max(1, s.capacity > 0 ? Math.min(s.capacity, n - 1) : Math.floor(n / 2));
-    const total = n - cap;
-    const plan = new Array(s.rounds + 1).fill(0), el = [];
-    for (let r = s.rounds; r >= (s.rounds > 1 ? 2 : 1); r--) el.push(r);
-    for (let i = 0; i < total; i++) plan[el[i % el.length]]++;
+    return { n, cap, total: Math.max(0, n - cap) };
+  }
+  function planPreview(st) {
+    const s = st.settings;
+    const { n, cap, total } = lobbyMath(st);
+    if (n < 2) return 'Нужно минимум 2 игрока (лучше 6–16).';
+    const plan = PackCore.planVotes(total, s.rounds, s);
     const parts = [];
-    for (let r = 1; r <= s.rounds; r++) if (plan[r]) parts.push(`раунд ${r} — ${plan[r]}`);
-    return `Игроков: <b>${n}</b>, мест в бункере: <b>${cap}</b>, изгнать предстоит: <b>${total}</b>. Голосования: ${parts.join(', ') || 'нет'}.`;
+    let last = 0;
+    for (let r = 1; r <= s.rounds; r++) if (plan[r]) { parts.push(`раунд ${r} — ${plan[r]}`); last = r; }
+    let note = '';
+    if (s.voteMode === 'custom') {
+      const want = (s.votePlan || []).slice(0, s.rounds).reduce((a, b) => a + (b | 0), 0);
+      if (want > total) note = ` По плану изгнаний больше, чем нужно — игра закончится в ${last}-м раунде.`;
+      else if (want < total) note = ` Остальные ${total - want} — в последнем раунде.`;
+    }
+    return `Игроков: <b>${n}</b>, мест в бункере: <b>${cap}</b>, изгнать предстоит: <b>${total}</b>. Голосования: ${parts.join(', ') || 'нет'}.${note}`;
+  }
+  function votePlanControls(st, dis) {
+    const s = st.settings;
+    const mode = s.voteMode || 'auto';
+    let extra = '';
+    if (mode === 'auto') {
+      extra = `<label class="field"><span>Первое голосование в раунде</span><input class="input sm" type="number" data-set="voteFrom" aria-label="Первое голосование в раунде" min="1" max="${s.rounds}" value="${esc(s.voteFrom || 2)}" ${dis}></label>`;
+    } else if (mode === 'custom') {
+      const cells = [];
+      for (let r = 1; r <= s.rounds; r++) {
+        const v = (s.votePlan || [])[r - 1] | 0;
+        cells.push(`<label class="vp-cell"><span>${r}</span><input class="input sm" type="number" data-plan="${r - 1}" aria-label="Изгнаний в раунде ${r}" min="0" max="30" value="${v}" ${dis}></label>`);
+      }
+      extra = `<div class="field vp-field"><span>Изгнаний по раундам</span><div class="vp-row">${cells.join('')}</div>
+        <span class="small dim">последний раунд всегда добирает оставшихся</span></div>`;
+    }
+    return `
+        <label class="field"><span>Промежуточные голосования</span>
+          <select class="input sm" data-set="voteMode" aria-label="Промежуточные голосования" ${dis}>
+            <option value="auto" ${mode === 'auto' ? 'selected' : ''}>автоматически</option>
+            <option value="final" ${mode === 'final' ? 'selected' : ''}>нет, только в финальном раунде</option>
+            <option value="custom" ${mode === 'custom' ? 'selected' : ''}>вручную по раундам</option>
+          </select></label>
+        ${extra}`;
   }
 
   function renderLobby(st) {
@@ -313,6 +351,7 @@
             <option value="random" ${s.tieBreak === 'random' ? 'selected' : ''}>жребий</option>
             <option value="none" ${s.tieBreak === 'none' ? 'selected' : ''}>никто не изгнан</option>
           </select></label>
+        ${votePlanControls(st, dis)}
         <label class="check small" style="align-self:end;padding-bottom:6px"><input type="checkbox" data-set="revealOnExile" aria-label="Изгнанный раскрывает все карты" ${s.revealOnExile ? 'checked' : ''} ${dis}> изгнанный раскрывает все карты</label>
       </div>
       <div class="hint">${planPreview(st)}</div>
@@ -333,8 +372,23 @@
       t.blur();
       return send({ t: 'settings', settings: { packs: [...set] } });
     }
+    if (t.dataset.plan !== undefined) {
+      const plan = (st.settings.votePlan || []).slice(0, st.settings.rounds);
+      while (plan.length < st.settings.rounds) plan.push(0);
+      plan[Number(t.dataset.plan)] = Math.max(0, Math.min(30, Number(t.value) | 0));
+      t.blur();
+      return send({ t: 'settings', settings: { votePlan: plan } });
+    }
     const key = t.dataset.set;
     if (!key) return;
+    if (key === 'voteMode' && t.value === 'custom') {
+      // ручной план стартует с текущего автоматического — его удобно подправить
+      const s = st.settings;
+      const auto = PackCore.planVotes(lobbyMath(st).total, s.rounds, { ...s, voteMode: 'auto' }).slice(1);
+      const hasOwn = (s.votePlan || []).some((v) => v > 0);
+      t.blur();
+      return send({ t: 'settings', settings: { voteMode: 'custom', votePlan: hasOwn ? s.votePlan : auto } });
+    }
     const value = t.type === 'checkbox' ? t.checked : t.type === 'number' ? Number(t.value) : t.value;
     send({ t: 'settings', settings: { [key]: value } });
     t.blur();

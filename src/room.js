@@ -18,12 +18,15 @@ const DEFAULT_SETTINGS = {
   voteTime: 0,          // секунд на голосование
   revealOnExile: true,  // изгнанный раскрывает все карты
   tieBreak: 'random',   // повторная ничья: 'random' — жребий, 'none' — никто не изгнан
+  voteMode: 'auto',     // план голосований: 'auto' | 'final' (только в последнем раунде) | 'custom'
+  voteFrom: 2,          // auto: с какого раунда начинаются голосования
+  votePlan: [],         // custom: изгнаний по раундам, [раунд 1, раунд 2, …]
   threats: 1,           // сколько угроз открыть в финале
   maxPlayers: 16
 };
 const NUM_LIMITS = {
   rounds: [1, 12], capacity: [0, 30], revealsFirstRound: [1, 5], revealsPerRound: [0, 5], actionsPerPlayer: [0, 4],
-  turnTime: [0, 600], discussionTime: [0, 3600], voteTime: [0, 600], threats: [0, 3], maxPlayers: [2, 30]
+  voteFrom: [1, 12], turnTime: [0, 600], discussionTime: [0, 3600], voteTime: [0, 600], threats: [0, 3], maxPlayers: [2, 30]
 };
 const ACTION_PHASES = ['intro', 'reveal', 'discussion', 'voting', 'result'];
 
@@ -178,6 +181,8 @@ class Room {
     for (const [k, [min, max]] of Object.entries(NUM_LIMITS)) if (s[k] !== undefined) this.settings[k] = clampInt(s[k], min, max, this.settings[k]);
     if (s.revealOnExile !== undefined) this.settings.revealOnExile = !!s.revealOnExile;
     if (s.tieBreak !== undefined) this.settings.tieBreak = s.tieBreak === 'none' ? 'none' : 'random';
+    if (s.voteMode !== undefined) this.settings.voteMode = ['auto', 'final', 'custom'].includes(s.voteMode) ? s.voteMode : 'auto';
+    if (Array.isArray(s.votePlan)) this.settings.votePlan = s.votePlan.slice(0, NUM_LIMITS.rounds[1]).map((v) => clampInt(v, 0, 30, 0));
     if (Array.isArray(s.packs)) this.settings.packs = [...new Set(s.packs)].filter((id) => this.getPack(id)).slice(0, 20);
   }
 
@@ -255,7 +260,7 @@ class Room {
       }
       g.ps[pid] = { alive: true, cards, actions, exiledRound: 0 };
     }
-    g.plan = this.planVotes(ids.length - g.capacity, s.rounds);
+    g.plan = Core.planVotes(ids.length - g.capacity, s.rounds, s);
     this.chat.push({ id: uid('m'), system: true, text: '— Новая партия —', ts: Date.now() });
     this.log = [];
     this.addLog(`Игра началась: ${ids.length} игроков, мест в бункере — ${g.capacity}`);
@@ -263,14 +268,7 @@ class Room {
     this.phase = 'intro';
   }
 
-  // Распределяем изгнания по раундам: со 2-го раунда, начиная с последних.
-  planVotes(total, rounds) {
-    const plan = new Array(rounds + 1).fill(0);
-    const eligible = [];
-    for (let r = rounds; r >= (rounds > 1 ? 2 : 1); r--) eligible.push(r);
-    for (let i = 0; i < total; i++) plan[eligible[i % eligible.length]]++;
-    return plan;
-  }
+  // План изгнаний по раундам считает Core.planVotes (см. настройки voteMode/voteFrom/votePlan).
   votesLeftThisRound() {
     const g = this.g;
     if (!g) return 0;

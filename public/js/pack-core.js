@@ -377,7 +377,44 @@
 
   function toJSON(pack) { return JSON.stringify(pack, null, 2) + '\n'; }
 
+  // ---------- план голосований (общий для сервера и лобби) ----------
+  // Возвращает массив длиной rounds + 1: plan[r] — сколько изгнаний в раунде r.
+  // Режимы (settings.voteMode):
+  //   auto   — поровну по раундам, начиная с voteFrom; лишние — в последние раунды
+  //   final  — без промежуточных голосований: все изгнания в последнем раунде
+  //   custom — вручную: settings.votePlan[r - 1]; остаток добирается в последнем раунде
+  // Итог всегда «подогнан» под total: в последнем раунде изгоняются все лишние,
+  // а если ручной план изгоняет больше, игра просто закончится раньше.
+  function planVotes(total, rounds, settings) {
+    var s = settings || {};
+    var plan = [], r;
+    for (r = 0; r <= rounds; r++) plan.push(0);
+    total = Math.max(0, total | 0);
+    if (!total || rounds < 1) return plan;
+    var mode = s.voteMode || 'auto';
+    if (mode === 'custom') {
+      var src = Array.isArray(s.votePlan) ? s.votePlan : [];
+      for (r = 1; r <= rounds; r++) plan[r] = Math.max(0, (src[r - 1] | 0));
+    } else if (mode === 'final') {
+      plan[rounds] = total;
+    } else {
+      var from = Math.min(rounds, Math.max(1, (s.voteFrom | 0) || 2));
+      if (rounds === 1) from = 1;
+      var el = [];
+      for (r = rounds; r >= from; r--) el.push(r);
+      for (var i = 0; i < total; i++) plan[el[i % el.length]]++;
+    }
+    // подгоняем под реальное число изгнаний
+    var left = total;
+    for (r = 1; r <= rounds; r++) {
+      var k = r === rounds ? left : Math.min(plan[r], left);
+      plan[r] = k; left -= k;
+    }
+    return plan;
+  }
+
   return {
+    planVotes: planVotes,
     FORMAT: FORMAT, VERSION: VERSION, LIMITS: LIMITS, ID_RE: ID_RE, EFFECTS: EFFECTS, TARGETS: TARGETS,
     slug: slug, expandTemplate: expandTemplate, normalizePack: normalizePack, validatePack: validatePack,
     mergePacks: mergePacks, summarize: summarize, describeEffect: describeEffect,

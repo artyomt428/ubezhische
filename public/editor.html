@@ -2,23 +2,28 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0c1115">
   <title>Конструктор паков — Убежище</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f0a83a'/%3E%3Cpath d='M6 26V14L16 7l10 7v12h-6v-7h-8v7z' fill='%231b1408'/%3E%3C/svg%3E">
+  <link rel="icon" href="/mark.svg">
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body>
+<body class="editor-page">
   <header class="topbar">
-    <a class="logo" href="/"><span class="mark">#</span>УБЕЖИЩЕ</a>
+    <a class="logo" href="/"><img src="/mark.svg" width="36" height="36" alt="">УБЕЖИЩЕ</a>
     <span class="badge accent">конструктор паков</span>
     <div class="spacer"></div>
     <span id="save-state" class="small dim"></span>
     <a class="btn sm ghost" href="/">К игре</a>
   </header>
-  <div class="toolbar">
+  <div class="editor-menu">
+    <button class="btn" data-act="toggle-tools" aria-expanded="false" aria-controls="tools">Файлы и публикация</button>
+    <button class="btn" data-act="toggle-nav" aria-expanded="false" aria-controls="nav">Разделы</button>
+  </div>
+  <div id="tools" class="toolbar">
     <button class="btn sm" data-act="new">Новый пак</button>
     <label class="btn sm">Открыть файл…<input type="file" id="open-file" accept=".json,.xml,application/json,text/xml" hidden></label>
-    <select id="server-packs" class="input sm" style="width:auto;max-width:260px"></select>
+    <select id="server-packs" class="input sm" aria-label="Пак с сервера"></select>
     <button class="btn sm" data-act="load-server">Открыть с сервера</button>
     <span class="tb-sep"></span>
     <a class="btn sm" href="/api/export" download title="Скачать все опубликованные на сервере паки одним файлом — например, перед деплоем">⇩ Выгрузить паки</a>
@@ -33,7 +38,7 @@
     <section id="content" class="stack"></section>
   </div>
   <div id="modal" class="modal hidden"></div>
-  <div id="toast"></div>
+  <div id="toast" role="status"></div>
   <script src="/js/pack-core.js"></script>
   <script src="/js/editor.js"></script>
 </body>

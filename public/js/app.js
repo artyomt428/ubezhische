@@ -17,7 +17,7 @@
 
   const S = {
     ws: null, open: false, state: null, session: kv.get(SKEY, true), queue: [], mode: null, replaced: false,
-    sideTab: 'chat', feedKey: '', clockOffset: 0, prev: null, actx: null
+    sideTab: 'chat', feedKey: '', clockOffset: 0, expandedPlayers: new Set(), actx: null
   };
 
   // ---------- соединение ----------
@@ -43,7 +43,7 @@
 
   function updateConn() {
     $('#conn').classList.toggle('on', S.open);
-    $('#conn-text').textContent = S.open ? 'онлайн' : 'переподключение…';
+    $('#conn-text').textContent = S.open ? 'Онлайн' : 'Нет связи';
   }
 
   function onServer(m) {
@@ -111,6 +111,19 @@
   const time = (ts) => new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
   // ---------- главный экран ----------
+  const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="/icons.svg#${name}"/></svg>`;
+  function showRules() {
+    openModal(`<h3>Правила игры</h3>
+      <ol class="rules">
+        <li><b>Соберите группу.</b> В игре могут участвовать от 2 до 30 человек. Ведущий выбирает паки карт, число мест и порядок голосования.</li>
+        <li><b>Изучите катастрофу и своего персонажа.</b> Скрытые карты видны только вам. В начале каждого раунда открывается новая карта бункера.</li>
+        <li><b>Раскрывайте карты по очереди.</b> В первый ход начните с обязательных характеристик. Расскажите, как вы поможете группе выжить.</li>
+        <li><b>Обсудите кандидатов.</b> В раундах с голосованием выберите, кого изгнать. При ничьей голосуйте снова. Особые условия могут изменить исход.</li>
+        <li><b>В финале</b> остаётся столько людей, сколько мест в бункере. Все карты открываются. Сможет ли ваша группа справиться с последней угрозой?</li>
+      </ol>
+      <button class="btn primary block" data-act="modal-close">Понятно</button>`);
+    $('#modal button').focus({ preventScroll: true });
+  }
   function goHome() {
     S.mode = 'home';
     S.state = null;
@@ -121,31 +134,42 @@
     const code = (params.get('room') || '').toUpperCase();
     const last = kv.get(LKEY);
     const showLast = last && !S.session && Date.now() - last.ts < 12 * 3600 * 1000;
+    document.body.className = 'home-page';
+    closeModal();
     $('#screen').innerHTML = `
-      <div class="home">
-        <div class="hero">
-          <h1>УБЕЖИЩЕ<br><em>МЕСТ НА ВСЕХ НЕ ХВАТИТ</em></h1>
-          <p class="lead">Онлайн-игра на выживание и споры. Мир за стенами погиб, а мест в бункере — только половина. Докажите, что нужны именно вы.</p>
-          <ol class="rules">
-            <li><b>Каждый получает персонажа</b> — профессия, здоровье, хобби, багаж и другие скрытые карты.</li>
-            <li><b>По кругу раскрывайте карты</b> и объясняйте, чем вы полезны группе.</li>
-            <li><b>Голосуйте</b>, кто останется за дверью. Особые условия могут всё перевернуть.</li>
-            <li><b>Игра кончается</b>, когда людей становится столько, сколько мест в бункере.</li>
-          </ol>
+      <section class="shelter">
+        <div class="home">
+          <div class="hero">
+            <div class="eyebrow"><i class="stripes"></i> Онлайн-игра на выживание</div>
+            <h1>УБЕЖИЩЕ</h1>
+            <p>Мест на всех не хватит. Убедите остальных, что именно вы нужны в бункере.</p>
+          </div>
+          <div class="entry">
+            <h2>Начать игру <i class="stripes"></i></h2>
+            ${showLast ? `<div class="hint row between"><span>Недавняя комната <b class="mono">${esc(last.code)}</b></span><button class="btn sm primary" data-act="resume-last">Вернуться</button></div>` : ''}
+            <label class="name-label" for="name">Ваше имя</label>
+            <div class="with-icon">${icon('user')}<input id="name" class="input" maxlength="24" placeholder="Введите имя" autocomplete="nickname" value="${esc(kv.get(NKEY) || '')}"></div>
+            <button class="btn primary block lg" data-act="create">${icon('plus')} Создать комнату</button>
+            <div class="or">или войти по коду</div>
+            <div class="join">
+              <div class="with-icon">${icon('code')}<input id="code" class="input code-input" aria-label="Код комнаты" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Код комнаты" value="${esc(code)}"></div>
+              <button class="btn" data-act="join">Войти ${icon('arrow')}</button>
+            </div>
+            <div class="voice">${icon('voice')}<span>Для голосовой связи используйте Discord или Telegram.</span></div>
+          </div>
         </div>
-        <div class="panel stack">
-          ${showLast ? `<div class="hint row between"><span>Вы недавно играли в комнате <b class="mono">${esc(last.code)}</b></span><button class="btn sm primary" data-act="resume-last">Вернуться</button></div>` : ''}
-          <label class="field"><span>Ваше имя</span><input id="name" class="input" maxlength="24" placeholder="Как вас называть?" value="${esc(kv.get(NKEY) || '')}"></label>
-          <button class="btn primary block lg" data-act="create">Создать комнату</button>
-          <div class="or">или войти по коду</div>
-          <div class="row"><input id="code" class="input code-input grow" maxlength="5" placeholder="КОД" value="${esc(code)}"><button class="btn" data-act="join">Войти</button></div>
-          <div class="or">свои карты</div>
-          <a class="btn block" href="/editor">Открыть конструктор паков</a>
-          <p class="small dim">Голос — в Discord, Telegram или где удобно. Здесь — карты, голосование и ход игры.</p>
-        </div>
-      </div>`;
+      </section>
+      <section class="guide">
+        <div class="guide-head"><h2>Как играть</h2><span></span><button class="btn ghost" data-act="rules">${icon('book')} Правила игры</button></div>
+        <ol class="steps">
+          <li>${icon('id')}<div><h3>Получите персонажа</h3><p>У каждого свои скрытые карты с профессией, здоровьем, багажом и другими качествами.</p></div></li>
+          <li>${icon('cards')}<div><h3>Раскрывайте карты</h3><p>По очереди открывайте карты и объясняйте, чем вы полезны группе.</p></div></li>
+          <li>${icon('vote')}<div><h3>Голосуйте</h3><p>Решайте вместе, кто останется за дверью, пока в бункере не хватит места всем выжившим.</p></div></li>
+        </ol>
+      </section>`;
+    window.scrollTo(0, 0);
     const nameInput = $('#name');
-    if (code && !nameInput.value) nameInput.focus();
+    if (code && !nameInput.value && matchMedia('(pointer: fine)').matches) nameInput.focus();
     $('#code').addEventListener('keydown', (e) => { if (e.key === 'Enter') act('join'); });
     nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') act($('#code').value.trim() ? 'join' : 'create'); });
   }
@@ -157,18 +181,42 @@
   }
 
   // ---------- каркас комнаты ----------
+  function showPage(page) {
+    $('.layout').dataset.view = page;
+    for (const button of $$('.mobile-nav button')) {
+      button.setAttribute('aria-pressed', button.dataset.page === page);
+    }
+    if (page === 'chat') {
+      $('[data-page="chat"]').classList.remove('unread');
+      $('#feed').scrollTop = $('#feed').scrollHeight;
+    }
+    window.scrollTo(0, 0);
+  }
+
   function buildShell() {
+    window.scrollTo(0, 0);
+    S.expandedPlayers.clear();
+    document.body.className = 'room-page ' + S.mode;
+    const lobby = S.mode === 'lobby';
+    const pages = lobby
+      ? [['room', 'users', 'Комната'], ['settings', 'settings', 'Настройки']]
+      : [['players', 'users', 'Игроки'], ['bunker', 'layers', 'Бункер'], ['actions', 'cards', 'Условия']];
+    pages.push(['chat', 'chat', 'Чат']);
+    const initial = lobby ? 'room' : S.state.phase === 'intro' ? 'bunker' : 'players';
     $('#screen').innerHTML = `
-      <div class="layout">
+      <nav class="mobile-nav" aria-label="Разделы комнаты">
+        ${pages.map(([page, glyph, label]) => `<button data-act="page" data-page="${page}" aria-pressed="${page === initial}">${icon(glyph)}${label}</button>`).join('')}
+      </nav>
+      <div class="layout" data-view="${initial}">
         <div id="main" class="stack"></div>
         <aside class="side">
           <div id="side-extra"></div>
-          <div class="panel tight">
-            <div class="tabs"><div class="tab" data-act="tab" data-tab="chat">Чат</div><div class="tab" data-act="tab" data-tab="log">Журнал</div></div>
+          <div class="panel tight chat-panel">
+            <div class="tabs"><button class="tab" data-act="tab" data-tab="chat">Чат</button><button class="tab" data-act="tab" data-tab="log">Журнал</button></div>
             <div id="feed" class="feed"></div>
             <form id="chat-form" class="chat-form" autocomplete="off">
-              <input id="chat-input" class="input sm" maxlength="400" placeholder="Сообщение…">
-              <button class="btn sm primary" type="submit">➤</button>
+              <input id="chat-input" class="input sm" maxlength="400" aria-label="Сообщение" placeholder="Сообщение…">
+              <button class="btn sm primary" type="submit" aria-label="Отправить">${icon('arrow')}</button>
             </form>
           </div>
         </aside>
@@ -191,10 +239,17 @@
     const mode = st.phase === 'lobby' ? 'lobby' : 'game';
     if (S.mode !== mode) { S.mode = mode; buildShell(); if (mode === 'lobby') buildLobby(); }
     $('#leave-btn').classList.remove('hidden');
-    $('#room-info').innerHTML = `<span class="badge accent mono">${esc(st.code)}</span><button class="btn xs ghost" data-act="copy">Пригласить</button>`;
+    $('#room-info').innerHTML = `<span class="badge accent mono">${esc(st.code)}</span><button class="btn xs ghost" data-act="copy" aria-label="Пригласить">${icon('copy')}<span>Пригласить</span></button>`;
     if (mode === 'lobby') renderLobby(st); else renderGame(st);
+    const view = $('.layout').dataset.view;
+    const mobile = $('.mobile-nav').offsetHeight > 0;
+    if (prev && prev.phase !== st.phase && mode === 'game') {
+      if (view === 'bunker' && ['reveal', 'voting'].includes(st.phase)) showPage('players');
+      if (mobile && view === 'players' && ['result', 'final'].includes(st.phase)) window.scrollTo(0, 0);
+      if (mobile && ['chat', 'actions'].includes(view)) toast($('.ptitle').textContent);
+    }
     renderFeed(st);
-    notify(prev, st);
+    notify(prev, st, mobile && view !== 'chat');
   }
 
   function renderFeed(st) {
@@ -222,9 +277,10 @@
   function buildLobby() {
     $('#main').innerHTML = `
       <div class="lobby-grid">
-        <div class="stack">
+        <div class="stack lobby-members">
           <div class="panel" id="lobby-room"></div>
           <div class="panel" id="lobby-players"></div>
+          <div id="lobby-start" class="stack"></div>
         </div>
         <div class="panel stack" id="lobby-settings"></div>
       </div>`;
@@ -288,7 +344,7 @@
     const host = me.isHost;
     $('#lobby-room').innerHTML = `
       <h2>Комната</h2>
-      <div class="row between"><div class="room-code">${esc(st.code)}</div><button class="btn sm" data-act="copy">Скопировать ссылку</button></div>
+      <div class="row between"><div class="room-code">${esc(st.code)}</div><button class="btn sm" data-act="copy">${icon('copy')} Скопировать ссылку</button></div>
       <p class="muted small" style="margin-top:6px">Отправьте ссылку друзьям — по ней сразу откроется вход в эту комнату.</p>`;
 
     const players = st.players.filter((p) => !p.left);
@@ -309,6 +365,12 @@
             <button class="btn xs ghost" data-act="kick" data-id="${p.id}" title="Удалить из комнаты">✕</button></span>` : ''}
         </li>`).join('')}</ul>
       <p class="small dim" style="margin-top:8px">Ведущий тоже играет. Хотите только вести игру — отметьте «я только смотрю».</p>`;
+
+    $('#lobby-start').innerHTML = `
+      <div class="hint">${planPreview(st)}</div>
+      ${host
+        ? '<button class="btn primary lg block" data-act="start">Начать игру</button>'
+        : '<div class="muted" style="text-align:center">Ждём, пока ведущий начнёт игру…</div>'}`;
 
     // настройки не перерисовываем, пока в них что-то редактируют
     const panel = $('#lobby-settings');
@@ -353,11 +415,7 @@
           </select></label>
         ${votePlanControls(st, dis)}
         <label class="check small" style="align-self:end;padding-bottom:6px"><input type="checkbox" data-set="revealOnExile" aria-label="Изгнанный раскрывает все карты" ${s.revealOnExile ? 'checked' : ''} ${dis}> изгнанный раскрывает все карты</label>
-      </div>
-      <div class="hint">${planPreview(st)}</div>
-      ${host
-        ? '<button class="btn primary lg block" data-act="start">Начать игру</button>'
-        : '<div class="muted" style="text-align:center">Ждём, пока ведущий начнёт игру…</div>'}`;
+      </div>`;
     const file = $('#room-pack-file');
     if (file) file.addEventListener('change', onRoomPackFile);
   }
@@ -426,7 +484,10 @@
     main.innerHTML = phaseBar(st, g, mine) + resultPanel(st, g) + infoPanels(st, g) + playerTable(st, g, mine) + spectatorsLine(st, g);
     const tw2 = $('.table-wrap', main);
     if (tw2) tw2.scrollLeft = scrollLeft;
-    $('#side-extra').innerHTML = myActions(st, g, mine);
+    const extra = myActions(st, g, mine);
+    $('#side-extra').innerHTML = extra;
+    $('[data-page="actions"]').hidden = !extra;
+    if (!extra && $('.layout').dataset.view === 'actions') showPage('players');
     tickTimer();
   }
 
@@ -438,7 +499,7 @@
     switch (st.phase) {
       case 'intro':
         title = 'Катастрофа случилась';
-        sub = 'Прочитайте, что произошло, и изучите своего персонажа — ваши карты видны только вам (в вашей строке таблицы).';
+        sub = 'Прочитайте, что произошло, и изучите своего персонажа — скрытые карты видны только вам.';
         if (host) buttons = '<button class="btn primary" data-act="advance">Начать раунд 1</button>';
         break;
       case 'reveal': {
@@ -449,7 +510,7 @@
           const left = t.required - t.revealed;
           const must = t.mustCats.length && mine ? mine.cards.filter((c) => !c.revealed && t.mustCats.includes(c.cat)).length : 0;
           sub = left > 0
-            ? `<b style="color:var(--accent)">Ваш ход!</b> Нажмите на скрытую карту в своей строке, чтобы раскрыть. Осталось: ${left}.${must ? ' Сначала — ' + t.mustCats.map((id) => esc(catName(g, id))).join(', ') + '.' : ''}`
+            ? `<b style="color:var(--accent)">Ваш ход!</b> Нажмите на свою скрытую карту, чтобы раскрыть. Осталось: ${left}.${must ? ' Сначала — ' + t.mustCats.map((id) => esc(catName(g, id))).join(', ') + '.' : ''}`
             : '<b style="color:var(--accent)">Карты раскрыты.</b> Расскажите, почему вы нужны в бункере, и завершите ход.';
           buttons = `<button class="btn primary" data-act="end-turn" ${left > 0 ? 'disabled' : ''}>Завершить ход</button>`;
         } else {
@@ -468,7 +529,7 @@
         const canVote = mine && mine.alive && v.voters.includes(me.id);
         title = `${round} · ${v.revote ? 'повторное голосование' : 'голосование'}`;
         sub = canVote
-          ? (v.myVote ? `Ваш голос: против <b>${esc(nameOf(st, v.myVote))}</b>. Можно передумать до конца голосования.` : 'Нажмите «Против» в строке игрока, которого стоит изгнать.')
+          ? (v.myVote ? `Ваш голос: против <b>${esc(nameOf(st, v.myVote))}</b>. Можно передумать до конца голосования.` : 'Нажмите «Против» рядом с именем игрока, которого стоит изгнать.')
           : 'Игроки в бункере голосуют.';
         sub += ` <span class="dim">Проголосовали: ${v.voted.length} из ${v.voters.length}.</span>`;
         if (host) buttons = '<button class="btn" data-act="advance">Подвести итог</button>';
@@ -572,26 +633,30 @@
       if (canVote && p.alive && !isMe && v.candidates.includes(p.id) && !v.immune.includes(p.id)) {
         voteBtn = `<button class="btn xs vote-btn ${v.myVote === p.id ? 'selected' : ''}" data-act="vote" data-id="${p.id}">${v.myVote === p.id ? '✓ Против' : 'Против'}</button>`;
       }
+      const hidden = p.cards.filter((card) => card.text === undefined).length;
+      const expanded = S.expandedPlayers.has(p.id);
+      const toggle = hidden ? `<button class="btn ghost hidden-toggle" data-act="hidden-cards" data-id="${p.id}" aria-expanded="${expanded}">Скрыто карт: ${hidden}</button>` : '';
       const cells = g.cats.map((c) => {
         const cards = p.cards.filter((k) => k.cat === c.id);
-        return `<td><div class="cell">${cards.map((k) => {
+        const closed = cards.length && cards.every((k) => k.text === undefined);
+        return `<td class="trait ${closed ? 'closed' : ''}" data-label="${esc([c.icon, c.name].filter(Boolean).join(' '))}"><div class="cell">${cards.map((k) => {
           if (k.revealed) return `<div>${esc(k.text)}${k.detail ? `<span class="detail">${esc(k.detail)}</span>` : ''}</div>`;
           if (k.text !== undefined) {
             const must = t && t.mustCats.includes(k.cat);
             const inner = `<span class="lock">🔒</span> <span class="txt">${esc(k.text)}</span>${k.detail ? `<span class="detail">${esc(k.detail)}</span>` : ''}`;
             return canReveal
-              ? `<div class="mine-hidden"><span class="revealable ${must ? 'must' : ''}" data-act="reveal" data-id="${k.id}" title="Раскрыть эту карту">${inner}</span></div>`
+              ? `<div class="mine-hidden"><button type="button" class="revealable ${must ? 'must' : ''}" data-act="reveal" data-id="${k.id}" title="Раскрыть эту карту">${inner}</button></div>`
               : `<div class="mine-hidden" title="Скрыто — видно только вам">${inner}</div>`;
           }
           return '<div class="hidden-card">🔒</div>';
         }).join('')}</div></td>`;
       }).join('');
-      const acts = `<td><div class="acts">${p.actions.map((a) => a.used
+      const acts = `<td class="conditions" data-label="Особые условия"><div class="acts">${p.actions.map((a) => a.used
         ? `<span class="act-chip used" title="${esc(a.text)}">${esc(a.title)}</span>`
         : isMe ? `<span class="act-chip" title="${esc(a.text)}">${esc(a.title)}</span>` : '<span class="act-chip" title="Не сыграна">?</span>').join('')}</div></td>`;
       return `<tr class="${cls}">
         <td class="pcell"><div class="nm"><span class="dot ${pl.connected ? '' : 'off'}"></span>${esc(nameOf(st, p.id))}</div>
-          <div class="row" style="gap:4px;margin-top:4px">${badges.join('')}${voteBtn}</div></td>
+          <div class="row" style="gap:4px;margin-top:4px">${badges.join('')}${voteBtn}</div>${toggle}</td>
         ${cells}${acts}</tr>`;
     }).join('');
     return `<div class="table-wrap"><table class="ptable"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
@@ -680,7 +745,7 @@
   }
   setInterval(tickTimer, 250);
 
-  function notify(prev, st) {
+  function notify(prev, st, chatHidden) {
     const g = st.game, me = st.me || {};
     let attention = '';
     if (g && st.phase === 'reveal' && g.turn && g.turn.pid === me.id && !(prev && prev.game && prev.phase === 'reveal' && prev.game.turn && prev.game.turn.pid === me.id)) {
@@ -691,7 +756,10 @@
       if (mine && mine.alive) { beep(520); attention = 'Голосование'; }
     }
     const lastId = (c) => (c && c.length ? c[c.length - 1].id : null);
-    if (prev && lastId(prev.chat) !== lastId(st.chat) && document.hidden) attention = attention || 'Новое сообщение';
+    if (prev && st.chat.length && !st.chat[st.chat.length - 1].system && lastId(prev.chat) !== lastId(st.chat)) {
+      if (document.hidden) attention = attention || 'Новое сообщение';
+      if (chatHidden) $('[data-page="chat"]').classList.add('unread');
+    }
     if (attention && document.hidden) document.title = '● ' + attention + ' — Убежище';
     else if (!document.hidden) document.title = `${st.code} — Убежище`;
   }
@@ -711,11 +779,18 @@
     const id = el && el.dataset.id;
     const st = S.state;
     switch (name) {
+      case 'rules': showRules(); break;
+      case 'page': showPage(el.dataset.page); break;
+      case 'hidden-cards':
+        if (S.expandedPlayers.has(id)) S.expandedPlayers.delete(id);
+        else S.expandedPlayers.add(id);
+        el.setAttribute('aria-expanded', S.expandedPlayers.has(id));
+        break;
       case 'create': { const n = readName(); if (n) send({ t: 'create', name: n }); break; }
       case 'join': {
         const n = readName(); if (!n) return;
         const code = $('#code').value.trim().toUpperCase();
-        if (!code) { toast('Введите код комнаты', 'err'); return; }
+        if (!code) { toast('Введите код комнаты', 'err'); $('#code').focus(); return; }
         send({ t: 'join', code, name: n });
         break;
       }

@@ -72,6 +72,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
   function loadPack(pack, note) {
+    toggleMenu();
     E.pack = Core.normalizePack(pack);
     E.section = 'meta';
     render(); saveDraft();
@@ -83,7 +84,7 @@
   function renderNav() {
     const P = E.pack;
     const v = Core.validatePack(Core.normalizePack(P));
-    const item = (sec, label, cnt, sub) => `<div class="nav-item ${sub ? 'nav-sub' : ''} ${E.section === sec ? 'on' : ''}" data-act="go" data-sec="${sec}"><span>${label}</span>${cnt !== undefined ? `<span class="cnt">${cnt}</span>` : ''}</div>`;
+    const item = (sec, label, cnt, sub) => `<button class="nav-item ${sub ? 'nav-sub' : ''} ${E.section === sec ? 'on' : ''}" data-act="go" data-sec="${sec}"><span>${label}</span>${cnt !== undefined ? `<span class="cnt">${cnt}</span>` : ''}</button>`;
     $('#nav').innerHTML = [
       item('meta', '📝 Описание пака'),
       '<div class="nav-sep"></div>',
@@ -105,7 +106,7 @@
     return `
       <div class="panel stack">
         <h2>Описание пака</h2>
-        <div class="settings-grid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr))">
+        <div class="settings-grid meta-fields">
           <label class="field"><span>Название</span><input class="input" data-path="name" data-live value="${esc(P.name)}" maxlength="80"></label>
           <label class="field"><span>id (латиница, уникальный на сервере)</span>
             <div class="row"><input class="input grow mono" data-path="id" data-slug value="${esc(P.id)}" maxlength="40"><button class="btn sm" data-act="id-from-name" title="Сделать из названия">↺</button></div></label>
@@ -199,7 +200,7 @@
             <div class="row"><input class="input sm grow" data-path="actions.${i}.title" value="${esc(a.title)}" placeholder="Название карты" maxlength="120"><button class="btn xs ghost" data-act="del-action" data-i="${i}" title="Удалить">✕</button></div>
             <textarea class="input" rows="2" data-path="actions.${i}.text" placeholder="Текст карты для игроков" maxlength="600">${esc(a.text)}</textarea>
             <div class="row">
-              <label class="field" style="min-width:220px"><span>Эффект</span>
+              <label class="field effect-field"><span>Эффект</span>
                 <select class="input sm" data-effect="${i}">${Object.entries(Core.EFFECTS).map(([k, d]) => `<option value="${k}" ${k === e.type ? 'selected' : ''}>${esc(d.label)}</option>`).join('')}</select></label>
               ${def.category ? `<label class="field" style="width:200px"><span>Характеристика (id)</span><input class="input sm mono" list="cat-ids" data-path="actions.${i}.effect.category" value="${esc(e.category || '*')}"></label>` : ''}
               ${def.targets.length ? `<label class="field" style="width:220px"><span>Цель</span><select class="input sm" data-path="actions.${i}.effect.target">${def.targets.map((t) => `<option value="${t}" ${t === e.target ? 'selected' : ''}>${esc(Core.TARGETS[t])}</option>`).join('')}</select></label>` : ''}
@@ -336,10 +337,22 @@
   function sectionKey() { return E.section; }
   function curCat() { return E.pack.categories[+E.section.slice(4)]; }
 
+  function toggleMenu(id) {
+    for (const button of document.querySelectorAll('.editor-menu button')) {
+      const panel = document.getElementById(button.getAttribute('aria-controls'));
+      const open = panel.id === id && !panel.classList.contains('expanded');
+      panel.classList.toggle('expanded', open);
+      button.setAttribute('aria-expanded', open);
+    }
+    window.scrollTo(0, 0);
+  }
+
   function act(name, el) {
     const P = E.pack;
     switch (name) {
-      case 'go': E.section = el.dataset.sec; render(); saveDraft(); window.scrollTo(0, 0); break;
+      case 'toggle-tools': toggleMenu('tools'); break;
+      case 'toggle-nav': toggleMenu('nav'); break;
+      case 'go': E.section = el.dataset.sec; render(); saveDraft(); toggleMenu(); break;
       case 'modal-close': closeModal(); break;
       case 'new':
         confirmBox('Начать новый пак? Текущий черновик будет заменён (скачайте его, если он нужен).', 'Новый пак', () => loadPack(blankPack(), 'Создан новый пак'));
@@ -361,6 +374,7 @@
         break;
       }
       case 'add-cat': {
+        toggleMenu();
         let n = P.categories.length + 1, id = 'cat' + n;
         while (P.categories.some((c) => c.id === id)) id = 'cat' + (++n);
         P.categories.push({ id, name: 'Новая характеристика', icon: '', count: 1, revealFirst: false, cards: [] });

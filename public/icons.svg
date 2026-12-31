@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 21v-1a6 6 0 0 1 6-6h3a6 6 0 0 1 6 6v1"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.8"/><path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 3.5a3.8 3.8 0 0 1 0 7.2M18 14.5q4 1 4 5.5"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="M10 3 6 21M18 3l-4 18M4 9h17M3 15h17"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+  <symbol id="voice" viewBox="0 0 24 24"><path d="M3 16v-5a9 9 0 1 1 18 0v6a4 4 0 0 1-4 4h-4"/><rect x="3" y="11" width="4" height="7" rx="1.5"/><rect x="17" y="11" width="4" height="7" rx="1.5"/></symbol>
+  <symbol id="id" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="8.5" cy="10" r="2.2"/><path d="M5 16q3.5-5 7 0m2.5-6H19m-4.5 4H18"/></symbol>
+  <symbol id="cards" viewBox="0 0 24 24"><path d="m6.5 18-1.7.5L1 5l10-2.8.7 2.3"/><g transform="rotate(12 15 14)"><rect x="9" y="6" width="12" height="15" rx="1.8"/><path d="m15 10 2.4 3.5L15 17l-2.4-3.5z"/></g></symbol>
+  <symbol id="vote" viewBox="0 0 24 24"><path d="M5 12H4L2 17v4h20v-4l-2-5h-1M2 17h20M7 14V3h10v11M5 14h14M10 8l1.5 1.5 3-3"/></symbol>
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M5 3h14q3 0 3 3v10q0 2-3 2H9l-6 4v-5q-1 0-1-2V6q0-3 3-3zM7 9h10M7 13h6"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 4q0-2-2-2H4Q2 2 2 4v9q0 2 2 2"/></symbol>
+  <symbol id="settings" viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h9m6 0h3"/><circle cx="10" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
+  <symbol id="exit" viewBox="0 0 24 24"><path d="M10 3H3v18h7M9 12h13m-5-5 5 5-5 5"/></symbol>
+</svg>

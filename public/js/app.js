@@ -116,8 +116,9 @@
     openModal(`<h3>Правила игры</h3>
       <ol class="rules">
         <li><b>Соберите группу.</b> В игре могут участвовать от 2 до 30 человек. Ведущий выбирает паки карт, число мест и порядок голосования.</li>
-        <li><b>Изучите катастрофу и своего персонажа.</b> Скрытые карты видны только вам. В начале каждого раунда открывается новая карта бункера.</li>
+        <li><b>Изучите катастрофу и своего персонажа.</b> В начале каждого раунда открывается новая карта бункера.</li>
         <li><b>Раскрывайте карты по очереди.</b> В первый ход начните с обязательных характеристик. Расскажите, как вы поможете группе выжить.</li>
+        <li><b>Загляните в «Действия».</b> Если у карты два хода, сыграть можно только один. Здесь же появляются личные подсказки. Соперник может тайно подсмотреть карту или потребовать её раскрыть до голосования.</li>
         <li><b>Обсудите кандидатов.</b> В раундах с голосованием выберите, кого изгнать. При ничьей голосуйте снова. Особые условия могут изменить исход.</li>
         <li><b>В финале</b> остаётся столько людей, сколько мест в бункере. Все карты открываются. Сможет ли ваша группа справиться с последней угрозой?</li>
       </ol>
@@ -186,6 +187,7 @@
     for (const button of $$('.mobile-nav button')) {
       button.setAttribute('aria-pressed', button.dataset.page === page);
     }
+    if (page === 'actions' || page === 'players') $('[data-page="' + page + '"]').classList.remove('unread');
     if (page === 'chat') {
       $('[data-page="chat"]').classList.remove('unread');
       $('#feed').scrollTop = $('#feed').scrollHeight;
@@ -200,7 +202,7 @@
     const lobby = S.mode === 'lobby';
     const pages = lobby
       ? [['room', 'users', 'Комната'], ['settings', 'settings', 'Настройки']]
-      : [['players', 'users', 'Игроки'], ['bunker', 'layers', 'Бункер'], ['actions', 'cards', 'Условия']];
+      : [['players', 'users', 'Игроки'], ['bunker', 'layers', 'Бункер'], ['actions', 'cards', 'Действия']];
     pages.push(['chat', 'chat', 'Чат']);
     const initial = lobby ? 'room' : S.state.phase === 'intro' ? 'bunker' : 'players';
     $('#screen').innerHTML = `
@@ -237,7 +239,7 @@
     const prev = S.state;
     S.state = st;
     const mode = st.phase === 'lobby' ? 'lobby' : 'game';
-    if (S.mode !== mode) { S.mode = mode; buildShell(); if (mode === 'lobby') buildLobby(); }
+    if (S.mode !== mode) { closeModal(); S.mode = mode; buildShell(); if (mode === 'lobby') buildLobby(); }
     $('#leave-btn').classList.remove('hidden');
     $('#room-info').innerHTML = `<span class="badge accent mono">${esc(st.code)}</span><button class="btn xs ghost" data-act="copy" aria-label="Пригласить">${icon('copy')}<span>Пригласить</span></button>`;
     if (mode === 'lobby') renderLobby(st); else renderGame(st);
@@ -471,8 +473,6 @@
   }
 
   // ---------- игра ----------
-  const ACTION_PHASES = ['intro', 'reveal', 'discussion', 'voting', 'result'];
-
   function renderGame(st) {
     const g = st.game;
     if (!g) return;
@@ -481,7 +481,7 @@
     const main = $('#main');
     const tw = $('.table-wrap', main);
     const scrollLeft = tw ? tw.scrollLeft : 0;
-    main.innerHTML = phaseBar(st, g, mine) + resultPanel(st, g) + infoPanels(st, g) + playerTable(st, g, mine) + spectatorsLine(st, g);
+    main.innerHTML = phaseBar(st, g, mine) + demandPanel(st, mine) + resultPanel(st, g) + infoPanels(st, g) + playerTable(st, g, mine) + spectatorsLine(st, g);
     const tw2 = $('.table-wrap', main);
     if (tw2) tw2.scrollLeft = scrollLeft;
     const extra = myActions(st, g, mine);
@@ -499,7 +499,7 @@
     switch (st.phase) {
       case 'intro':
         title = 'Катастрофа случилась';
-        sub = 'Прочитайте, что произошло, и изучите своего персонажа — скрытые карты видны только вам.';
+        sub = 'Изучите катастрофу, свои характеристики и карты в разделе «Действия».';
         if (host) buttons = '<button class="btn primary" data-act="advance">Начать раунд 1</button>';
         break;
       case 'reveal': {
@@ -531,6 +531,9 @@
         sub = canVote
           ? (v.myVote ? `Ваш голос: против <b>${esc(nameOf(st, v.myVote))}</b>. Можно передумать до конца голосования.` : 'Нажмите «Против» рядом с именем игрока, которого стоит изгнать.')
           : 'Игроки в бункере голосуют.';
+        if (v.muted.includes(me.id)) sub = 'Вы пропускаете это голосование.';
+        if (v.ballots) sub += ' <b>Голосование открытое. Все видят, кто против кого.</b>';
+        if (v.duel) sub += ` Дуэль: ${v.candidates.map(id => esc(nameOf(st, id))).join(' и ')}.`;
         sub += ` <span class="dim">Проголосовали: ${v.voted.length} из ${v.voters.length}.</span>`;
         if (host) buttons = '<button class="btn" data-act="advance">Подвести итог</button>';
         break;
@@ -538,7 +541,8 @@
       case 'result': {
         const r = g.result || {};
         title = `${round} · итог голосования`;
-        sub = r.exiled ? `Бункер покидает <b>${esc(nameOf(st, r.exiled))}</b>.` : esc(r.note || '');
+        sub = r.exiled ? `Изгнан по итогам голосования — <b>${esc(nameOf(st, r.exiled))}</b>.` : esc(r.note || '');
+        if (r.exiled && g.participants.some(p => p.id === r.exiled && p.alive)) sub += ' Игрок уже вернулся.';
         if (r.exiled && r.note) sub += ` <span class="dim">${esc(r.note)}</span>`;
         if (host) {
           const label = g.alive <= g.capacity ? 'К финалу' : r.tie ? 'Повторное голосование' : g.votesLeft > 0 ? 'Следующее голосование' : `Раунд ${g.round + 1}`;
@@ -556,8 +560,11 @@
       default: break;
     }
     const endBtn = host && st.phase !== 'final' ? '<button class="btn sm danger" data-act="end-game">Завершить игру</button>' : '';
+    const last = g.lastAction;
+    const recent = last && last.round === g.round && st.phase !== 'final'
+      ? `<button class="last-action" data-act="read-action" data-id="${last.id}">${icon('cards')} ${esc(nameOf(st, last.by))} · ${esc(last.title || 'Условие')} ${icon('arrow')}</button>` : '';
     return `<div class="phasebar">
-      <div class="grow"><div class="ptitle">${title}</div><div class="psub">${sub}</div></div>
+      <div class="grow"><div class="ptitle">${title}</div><div class="psub">${sub}</div>${recent}</div>
       <div id="timer" class="timer ${st.deadline ? '' : 'hidden'}"></div>
       <div class="row">${buttons}${endBtn}</div>
     </div>`;
@@ -574,12 +581,12 @@
     }
     if (st.phase !== 'result' || !g.result) return '';
     const r = g.result;
-    const max = r.tally.length ? r.tally[0].votes : 1;
+    const max = r.tally.length ? Math.max(1, r.tally[0].votes) : 1;
     return `<div class="panel result">
       <h2>Голоса</h2>
       ${r.tally.length ? `<div class="tally">${r.tally.map((e) => `
         <div class="tally-row"><b class="nowrap" style="overflow:hidden;text-overflow:ellipsis">${esc(nameOf(st, e.id))}</b>
-          <div><div class="bar"><i style="width:${Math.round(e.votes / max * 100)}%"></i></div><div class="small dim">${e.voters.map((id) => esc(nameOf(st, id))).join(', ')}</div></div>
+          <div><div class="bar"><i style="width:${Math.round(e.votes / max * 100)}%"></i></div><div class="small dim">${e.voters.map((id) => esc(nameOf(st, id))).join(', ')}${e.shielded ? ' · защита −1' : ''}</div></div>
           <b>${e.votes}</b></div>`).join('')}</div>` : '<div class="muted">Никто не проголосовал</div>'}
     </div>`;
   }
@@ -627,7 +634,12 @@
       if (st.phase === 'final' && p.alive) badges.push('<span class="badge ok">в бункере</span>');
       if (t && t.pid === p.id) badges.push('<span class="badge accent">ходит</span>');
       if (v && v.immune.includes(p.id)) badges.push('<span class="badge ok">иммунитет</span>');
-      if (v && v.voted.includes(p.id)) badges.push('<span class="badge" title="проголосовал(а)">✓ голос</span>');
+      if (p.demand) badges.push(`<span class="badge danger">ультиматум · ${esc(catName(g, p.demand.cat))}</span>`);
+      if (v && v.muted.includes(p.id)) badges.push('<span class="badge danger">без голоса</span>');
+      if (v && v.shield.includes(p.id)) badges.push('<span class="badge ok">−1 против</span>');
+      if (v && v.double.includes(p.id)) badges.push('<span class="badge info">голос ×2</span>');
+      if (v && v.ballots && v.ballots[p.id]) badges.push(`<span class="badge">против ${esc(nameOf(st, v.ballots[p.id]))}</span>`);
+      else if (v && v.voted.includes(p.id)) badges.push('<span class="badge" title="проголосовал(а)">✓ голос</span>');
       if (pl.left) badges.push('<span class="badge">вышел</span>');
       let voteBtn = '';
       if (canVote && p.alive && !isMe && v.candidates.includes(p.id) && !v.immune.includes(p.id)) {
@@ -652,7 +664,7 @@
         }).join('')}</div></td>`;
       }).join('');
       const acts = `<td class="conditions" data-label="Особые условия"><div class="acts">${p.actions.map((a) => a.used
-        ? `<span class="act-chip used" title="${esc(a.text)}">${esc(a.title)}</span>`
+        ? `<button class="act-chip used" data-act="read-action" data-id="${a.id}" title="${esc(a.text)}">${esc(a.title)}</button>`
         : isMe ? `<span class="act-chip" title="${esc(a.text)}">${esc(a.title)}</span>` : '<span class="act-chip" title="Не сыграна">?</span>').join('')}</div></td>`;
       return `<tr class="${cls}">
         <td class="pcell"><div class="nm"><span class="dot ${pl.connected ? '' : 'off'}"></span>${esc(nameOf(st, p.id))}</div>
@@ -667,66 +679,119 @@
     return specs.length ? `<div class="small dim">Зрители: ${specs.map((p) => esc(p.name)).join(', ')}</div>` : '';
   }
 
-  function actionBlocked(st, mine, a) {
-    if (a.used) return 'Уже сыграна';
-    if (!mine || !mine.alive) return 'Только для игроков в бункере';
-    if (!ACTION_PHASES.includes(st.phase)) return 'Сейчас нельзя';
-    const def = Core.EFFECTS[a.effect && a.effect.type];
-    if (def && def.phase === 'voting' && st.phase !== 'voting') return 'Только во время голосования';
-    return '';
+  function demandPanel(st, mine) {
+    const d = mine && mine.demand;
+    if (!d) return '';
+    return `<div class="panel demand">
+      <h3>Ультиматум · ${esc(nameOf(st, d.by))}</h3>
+      <p>Откройте «${esc(catName(st.game, d.cat))}» до голосования или пропустите его. Ответ вне очереди не расходует ход.</p>
+      <button class="btn sm" data-act="answer-demand" data-id="${d.id}">Показать карту всем</button>
+    </div>`;
   }
 
   function myActions(st, g, mine) {
     if (!mine) return st.phase === 'final' ? '' : '<div class="panel tight small muted">Вы зритель: видите только раскрытые карты.</div>';
-    if (!mine.actions.length) return '';
-    return `<div class="panel tight">
-      <h2 style="margin-bottom:8px">Мои особые условия</h2>
-      <div class="mycards">${mine.actions.map((a) => {
-        const blocked = actionBlocked(st, mine, a);
-        const eff = Core.describeEffect(a.effect || {}, (id) => catName(g, id));
-        return `<div class="action-card ${a.used ? 'used' : ''}">
-          <div class="t">${esc(a.title)}</div>
-          <div class="small">${esc(a.text)}</div>
-          ${eff ? `<div class="e">${esc(eff)}</div>` : '<div class="e">Исполняется вручную</div>'}
-          <div class="row" style="margin-top:8px">${a.used ? '<span class="badge">сыграна</span>'
-            : `<button class="btn xs primary" data-act="use-action" data-id="${a.id}" ${blocked ? 'disabled' : ''}>Сыграть</button>${blocked ? `<span class="small dim">${esc(blocked)}</span>` : ''}`}</div>
-        </div>`;
-      }).join('')}</div>
+    const notes = g.notes.length ? `<section class="panel tight notes">
+      <h2>Только для вас</h2>
+      <div class="note-list">${g.notes.slice().reverse().map(n => `<div><b>${esc(n.title)}</b> <span class="dim">· ${n.round ? 'Раунд ' + n.round : 'До старта'}</span><div>${esc(n.text)}</div></div>`).join('')}</div>
+    </section>` : '';
+    const info = (mine.demand ? '<div class="side-demand">' + demandPanel(st, mine) + '</div>' : '') + notes;
+    if (!mine.actions.length) return info;
+    const cards = mine.actions.map(a => {
+      const head = `<div class="t">${icon('cards')} ${esc(a.title)}</div>`;
+      if (a.used) return `<div class="action-card used">${head}<div class="small">${esc(a.text)}</div><span class="badge">Сыграно</span></div>`;
+      const modes = [a, a.alternative].filter(Boolean).map((play, i) => {
+        const reason = ActionRules.plan(st, play.effect).reason;
+        const def = Core.EFFECTS[play.effect.type];
+        const label = play.effect.type === 'manual' ? 'За столом' : def.label;
+        return `<button class="play-mode" data-act="use-action" data-id="${a.id}" data-mode="${i}" ${reason ? 'disabled' : ''}>
+          <span class="mode-head">${esc(label)} ${reason ? '' : icon('arrow')}</span>
+          <span>${esc(play.text || def.hint)}</span>
+          ${reason ? `<span class="mode-reason">${esc(reason)}</span>` : ''}
+        </button>`;
+      });
+      return `<div class="action-card">${head}${modes.join('<div class="mode-or">или</div>')}</div>`;
+    });
+    return `${info}<div class="panel tight">
+      <h2>Мои действия · ${mine.actions.filter(a => !a.used).length}</h2>
+      ${mine.actions.some(a => a.alternative) ? '<p class="small muted">Выберите один ход. Второй сгорит вместе с картой.</p>' : ''}
+      <div class="mycards">${cards.join('')}</div>
     </div>`;
   }
 
-  function openActionModal(actionId) {
+  function cardPicker(el, title, cards) {
+    const select = cards.length > 1 ? `<select class="input">${cards.map((card, i) =>
+      `<option value="${card.id}">${i + 1}. ${esc(card.text)}</option>`).join('')}</select>` : '';
+    el.innerHTML = `<label class="field"><span>${esc(title)}</span>${select}<span class="picked-card"></span></label>`;
+    const field = el.querySelector('select');
+    function update() {
+      const card = cards[field ? field.selectedIndex : 0];
+      el.dataset.cardId = card.id;
+      el.querySelector('.picked-card').textContent = card.text + (card.detail ? ' — ' + card.detail : '');
+    }
+    if (field) field.onchange = update;
+    update();
+    el.classList.remove('hidden');
+  }
+
+  function openActionModal(actionId, mode) {
     const st = S.state, g = st.game, me = st.me;
-    const mine = g.participants.find((p) => p.id === me.id);
-    const a = mine && mine.actions.find((x) => x.id === actionId);
-    if (!a) return;
-    const eff = a.effect || { type: 'manual' };
-    const def = Core.EFFECTS[eff.type] || Core.EFFECTS.manual;
-    let fields = '';
-    if (def.category && (!eff.category || eff.category === '*')) {
-      fields += `<label class="field"><span>Характеристика</span><select class="input" id="am-cat">${g.cats.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>`;
-    }
-    if (eff.target === 'chosen') {
-      const opts = g.participants.filter((p) => p.alive && (p.id !== me.id || !['swap', 'reveal'].includes(eff.type)));
-      fields += `<label class="field"><span>Игрок</span><select class="input" id="am-target">${opts.map((p) => `<option value="${p.id}">${esc(nameOf(st, p.id))}${p.id === me.id ? ' (вы)' : ''}</option>`).join('')}</select></label>`;
-    }
-    if (eff.target === 'exiled') {
-      const opts = g.participants.filter((p) => !p.alive);
-      if (!opts.length) return toast('Изгнанных игроков пока нет', 'err');
-      fields += `<label class="field"><span>Кого вернуть</span><select class="input" id="am-target">${opts.map((p) => `<option value="${p.id}">${esc(nameOf(st, p.id))}</option>`).join('')}</select></label>`;
-    }
-    const descr = Core.describeEffect(eff, (id) => catName(g, id));
-    openModal(`<h3>${esc(a.title)}</h3>
-      <p>${esc(a.text)}</p>
-      ${descr ? `<p class="small" style="color:var(--info)">${esc(descr)}</p>` : '<p class="small muted">Автоматического эффекта нет: карта откроется всем, условие исполняете вы и ведущий.</p>'}
-      <div class="stack">${fields}</div>
+    const mine = g.participants.find(p => p.id === me.id);
+    const a = mine && mine.actions.find(x => x.id === actionId);
+    if (!a || a.used) return;
+    const play = mode ? a.alternative : a;
+    const eff = play.effect, def = Core.EFFECTS[eff.type];
+    const plan = ActionRules.plan(st, eff);
+    if (plan.reason) return toast(plan.reason, 'err');
+    const playerOptions = ids => ids.map(id =>
+      `<option value="${id}">${esc(nameOf(st, id))}${id === me.id ? ' (вы)' : ''}</option>`).join('');
+    const field = (id, title, options) =>
+      `<label class="field"><span>${title}</span><select id="${id}" class="input">${options}</select></label>`;
+    const catField = eff.category === '*' ? field('am-cat', 'Характеристика', plan.options.map(o =>
+      `<option value="${esc(o.category)}">${esc(catName(g, o.category))}</option>`).join('')) : '';
+    const roomField = eff.type === 'renovate' ? field('am-bunker', 'Что заменить', g.bunker.map((b,i) =>
+      `<option value="${b.id}">${i + 1}. ${esc(b.title || b.text)}</option>`).join('')) : '';
+    const targets = plan.options[0].targets.length ? field('am-target', def.pair ? 'Первый игрок' :
+      eff.target === 'exiled' ? 'Изгнанный игрок' : 'Игрок', '') + (def.pair ? field('am-second', 'Второй игрок', '') : '') : '';
+    const descr = Core.describeEffect(eff, id => catName(g, id));
+    openModal(`<h3>${esc(a.title)}</h3><p>${esc(play.text || def.hint)}</p>
+      <p class="small muted">${esc(descr || 'Условие выполняют сами игроки. Текст появится в журнале.')}</p>
+      <div class="stack">${catField}${targets}${roomField}</div>
+      <div class="hint hidden" id="am-preview"></div>
+        <div class="hint hidden" id="am-replace"></div>
       <div class="row" style="justify-content:flex-end;margin-top:14px">
         <button class="btn" data-act="modal-close">Отмена</button>
-        <button class="btn primary" id="am-ok">Сыграть карту</button></div>`);
+        <button class="btn primary" id="am-ok">Сыграть карту</button>
+      </div>`);
+    const cat = $('#am-cat'), first = $('#am-target'), second = $('#am-second');
+    const current = () => cat ? plan.options[cat.selectedIndex] : plan.options[0];
+    function showTarget() {
+      if (second) second.innerHTML = playerOptions(current().targets.filter(id => id !== first.value));
+      const preview = $('#am-preview');
+      if (eff.type === 'copy' || eff.type === 'confide') {
+        const copy = eff.type === 'copy';
+        const p = copy ? g.participants.find(p => p.id === first.value) : mine;
+        const cards = p.cards.filter(c => c.cat === current().category && c.revealed === copy);
+        cardPicker(preview, copy ? 'Ваша новая открытая карта' : 'Игрок увидит', cards);
+        if (copy) cardPicker($('#am-replace'), 'Какую свою карту заменить', mine.cards.filter(c => c.cat === current().category));
+      }
+    }
+    function refreshTargets() {
+      if (first) first.innerHTML = playerOptions(current().targets);
+      showTarget();
+    }
+    if (cat) cat.onchange = refreshTargets;
+    if (first) first.onchange = showTarget;
+    refreshTargets();
     $('#am-ok').onclick = () => {
-      const msg = { t: 'useAction', actionId };
-      if ($('#am-cat')) msg.category = $('#am-cat').value;
-      if ($('#am-target')) msg.target = $('#am-target').value;
+      const msg = { t: 'useAction', actionId, mode };
+      if (def.phase === 'voting') msg.voteId = g.vote.id;
+      if ($('#am-preview').dataset.cardId) msg.cardId = $('#am-preview').dataset.cardId;
+      if ($('#am-replace').dataset.cardId) msg.replaceId = $('#am-replace').dataset.cardId;
+      if (cat) msg.category = cat.value;
+      if (first) msg.target = first.value;
+      if (second) msg.secondTarget = second.value;
+      if ($('#am-bunker')) msg.bunkerId = $('#am-bunker').value;
       send(msg);
       closeModal();
     };
@@ -748,6 +813,27 @@
   function notify(prev, st, chatHidden) {
     const g = st.game, me = st.me || {};
     let attention = '';
+    if (g && prev && prev.game) {
+      const v = g.vote, oldVote = prev.game.vote;
+      if (v && v.id === oldVote?.id && oldVote.myVote && !v.myVote && v.voters.includes(me.id)) {
+        attention = 'Нужно проголосовать заново';
+        toast('Ваш кандидат выбыл из голосования. Выберите другого.', 'err');
+        if ($('.layout').dataset.view !== 'players') $('[data-page="players"]').classList.add('unread');
+      } else if (v && v.muted.includes(me.id) && !oldVote?.muted.includes(me.id)) {
+        toast('Вы пропускаете это голосование.', 'err');
+      } else if (v?.ballots && !oldVote?.ballots) {
+        toast('Голосование стало открытым. Теперь всем виден каждый голос.');
+      } else if (g.lastAction && g.lastAction.id !== prev.game.lastAction?.id && g.lastAction.by !== me.id) {
+        toast(nameOf(st, g.lastAction.by) + ' · ' + (g.lastAction.title || 'Особое условие'));
+      }
+      if (!v || v.myVote || !v.voters.includes(me.id)) $('[data-page="players"]').classList.remove('unread');
+      if (g.notes.length > prev.game.notes.length) {
+        toast('Новая личная запись в действиях', 'ok');
+        if ($('.layout').dataset.view !== 'actions') $('[data-page="actions"]').classList.add('unread');
+      }
+      const demand = state => state.game.participants.find(p => p.id === me.id)?.demand;
+      if (demand(st) && !demand(prev)) toast('Вам предъявили ультиматум. Ответьте до голосования.', 'err');
+    }
     if (g && st.phase === 'reveal' && g.turn && g.turn.pid === me.id && !(prev && prev.game && prev.phase === 'reveal' && prev.game.turn && prev.game.turn.pid === me.id)) {
       beep(740); toast('Ваш ход!', 'ok'); attention = 'Ваш ход';
     }
@@ -823,7 +909,30 @@
       case 'new-game': send({ t: 'newGame' }); break;
       case 'reveal': send({ t: 'reveal', cardId: id }); break;
       case 'vote': send({ t: 'vote', target: id }); break;
-      case 'use-action': openActionModal(id); break;
+      case 'use-action': openActionModal(id, Number(el.dataset.mode)); break;
+      case 'answer-demand': {
+        const me = st.game.participants.find(p => p.id === st.me.id);
+        if (!me.demand || me.demand.id !== id) break;
+        const cards = me.cards.filter(c => c.cat === me.demand.cat && !c.revealed);
+        if (!cards.length) break;
+        openModal(`<h3>Ответить на ультиматум</h3>
+          <div class="hint" id="demand-card"></div>
+          <div class="row" style="justify-content:flex-end;margin-top:14px">
+            <button class="btn" data-act="modal-close">Отмена</button>
+            <button class="btn danger" id="confirm-ok">Показать всем</button>
+          </div>`);
+        cardPicker($('#demand-card'), 'Откройте карту, чтобы сохранить голос', cards);
+        $('#confirm-ok').onclick = () => {
+          send({ t: 'answerDemand', demandId: id, cardId: $('#demand-card').dataset.cardId });
+          closeModal();
+        };
+        break;
+      }
+      case 'read-action': {
+        const card = st.game.participants.flatMap(p => p.actions).find(a => a.id === id && a.used);
+        if (card) openModal(`<h3>${esc(card.title)}</h3><p>${esc(card.text)}</p><button class="btn block" data-act="modal-close">Закрыть</button>`);
+        break;
+      }
       case 'modal-close': closeModal(); break;
       case 'kick': confirmBox(`Удалить игрока «${nameOf(st, id)}» из комнаты?`, 'Удалить', () => send({ t: 'kick', playerId: id })); break;
       case 'host': confirmBox(`Передать роль ведущего игроку «${nameOf(st, id)}»?`, 'Передать', () => send({ t: 'transferHost', playerId: id })); break;

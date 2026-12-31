@@ -135,7 +135,7 @@ class Bot {
     for (const p of g.participants) {
       if (p.id === this.id) continue;
       for (const c of p.cards) if (!c.revealed) ok(c.text === undefined, 'утечка скрытой карты');
-      for (const a of p.actions) if (!a.used) ok(a.title === undefined && a.effect === undefined, 'утечка особого условия');
+      for (const a of p.actions) if (!a.used) ok(a.title === undefined && a.effect === undefined && a.text === undefined && a.alternative === undefined, 'утечка особого условия');
     }
     if (g.vote) ok(!('votes' in g.vote), 'утечка голосов');
   }

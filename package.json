@@ -6,7 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node test/simulate.js"
+    "test": "node test/actions.js && node test/simulate.js"
   },
   "engines": {
     "node": ">=18 <25"

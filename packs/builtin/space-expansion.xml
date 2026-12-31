@@ -35,9 +35,15 @@
     <card title="Барокамера">Помогает при травмах и отравлениях.</card>
   </bunker>
   <actions>
-    <action title="Невесомость" effect="shuffle" category="hobby">Раскрытые хобби перемешиваются между игроками.</action>
-    <action title="Сеанс связи" effect="reveal_bunker">Откройте следующую карту бункера.</action>
-    <action title="Космическая медицина" effect="reroll" category="health" target="chosen">Замените карту здоровья выбранного игрока.</action>
+    <action title="Невесомость" effect="shuffle" category="hobby">Раскрытые хобби перемешиваются между игроками.
+      <alternative effect="exchange" category="baggage" target="chosen">Два контейнера сорвались с креплений. Выберите двух других игроков, которые обменяются багажом в открытую.</alternative>
+    </action>
+    <action title="Сеанс связи" effect="reveal_bunker">Откройте следующую карту бункера.
+      <alternative effect="forecast">Перехватите сообщение с орбиты. Только вы узнаете одну из угроз финала.</alternative>
+    </action>
+    <action title="Космическая медицина" effect="reroll" category="health" target="chosen">Замените карту здоровья выбранного игрока.
+      <alternative effect="peek" category="health" target="chosen">Подключитесь к датчикам чужого скафандра. Только вы увидите скрытую карту здоровья его владельца.</alternative>
+    </action>
   </actions>
   <threats>
     <threat title="Обломки с орбиты">Кусок спутника пробил вентиляционную шахту.</threat>

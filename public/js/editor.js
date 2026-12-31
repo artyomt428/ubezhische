@@ -184,33 +184,39 @@
       </div>`;
   }
 
+  function editActionMode(play, i, second) {
+    const e = play.effect || { type: 'manual' };
+    const def = Core.EFFECTS[e.type] || Core.EFFECTS.manual;
+    const path = 'actions.' + i + (second ? '.alternative' : '');
+    return `<div class="edit-mode">
+      <textarea class="input" rows="2" data-path="${path}.text" placeholder="Текст карты для игроков" maxlength="600">${esc(play.text)}</textarea>
+      <div class="row">
+        <label class="field effect-field"><span>Эффект</span>
+          <select class="input sm" data-effect="${i}" data-second="${second ? 1 : 0}">${Object.entries(Core.EFFECTS).map(([k,d]) => `<option value="${k}" ${k === e.type ? 'selected' : ''}>${esc(d.label)}</option>`).join('')}</select></label>
+        ${def.category ? `<label class="field effect-field"><span>Характеристика (id)</span><input class="input sm mono" list="cat-ids" data-path="${path}.effect.category" value="${esc(e.category || '*')}"></label>` : ''}
+        ${def.targets.length > 1 ? `<label class="field effect-field"><span>Цель</span><select class="input sm" data-path="${path}.effect.target">${def.targets.map(t => `<option value="${t}" ${t === e.target ? 'selected' : ''}>${esc(Core.TARGETS[t])}</option>`).join('')}</select></label>` : ''}
+        ${def.value ? `<label class="field"><span>Изменение</span><input class="input sm" type="number" min="-10" max="10" data-path="${path}.effect.value" value="${esc(e.value || 1)}"></label>` : ''}
+      </div>
+      <div class="small dim">${esc(def.hint)}${def.phase === 'voting' ? ' · во время голосования' : def.phase === 'result' ? ' · после подсчёта' : ''}</div>
+    </div>`;
+  }
+
   function renderActions() {
     const P = E.pack;
-    const datalist = `<datalist id="cat-ids"><option value="*">на выбор игрока</option>${P.categories.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</datalist>`;
-    return `
-      <div class="panel stack">
-        <div class="row between"><h2>Особые условия · ${P.actions.length}</h2><button class="btn sm" data-act="add-action">+ Добавить</button></div>
-        <div class="hint">Каждому игроку раздаётся несколько таких карт (настраивается в лобби). Эффект исполняет движок; «Без автоэффекта» — условие исполняют сами игроки.
-          В поле «Характеристика» укажите её id или <code>*</code> — тогда игрок выберет сам.</div>
-        ${datalist}
-        ${P.actions.map((a, i) => {
-          const e = a.effect || { type: 'manual' };
-          const def = Core.EFFECTS[e.type] || Core.EFFECTS.manual;
-          return `<div class="tcard">
-            <div class="row"><input class="input sm grow" data-path="actions.${i}.title" value="${esc(a.title)}" placeholder="Название карты" maxlength="120"><button class="btn xs ghost" data-act="del-action" data-i="${i}" title="Удалить">✕</button></div>
-            <textarea class="input" rows="2" data-path="actions.${i}.text" placeholder="Текст карты для игроков" maxlength="600">${esc(a.text)}</textarea>
-            <div class="row">
-              <label class="field effect-field"><span>Эффект</span>
-                <select class="input sm" data-effect="${i}">${Object.entries(Core.EFFECTS).map(([k, d]) => `<option value="${k}" ${k === e.type ? 'selected' : ''}>${esc(d.label)}</option>`).join('')}</select></label>
-              ${def.category ? `<label class="field" style="width:200px"><span>Характеристика (id)</span><input class="input sm mono" list="cat-ids" data-path="actions.${i}.effect.category" value="${esc(e.category || '*')}"></label>` : ''}
-              ${def.targets.length ? `<label class="field" style="width:220px"><span>Цель</span><select class="input sm" data-path="actions.${i}.effect.target">${def.targets.map((t) => `<option value="${t}" ${t === e.target ? 'selected' : ''}>${esc(Core.TARGETS[t])}</option>`).join('')}</select></label>` : ''}
-              ${def.value ? `<label class="field" style="width:120px"><span>Изменение</span><input class="input sm" type="number" min="-10" max="10" data-path="actions.${i}.effect.value" value="${esc(e.value || 1)}"></label>` : ''}
-            </div>
-            <div class="small dim">${esc(def.hint)}${def.phase ? ' · только во время голосования' : ''}</div>
-          </div>`;
-        }).join('') || '<div class="muted small">Пока пусто</div>'}
-        ${P.actions.length ? '<div><button class="btn sm" data-act="add-action">+ Добавить</button></div>' : ''}
-      </div>`;
+    return `<div class="panel stack">
+      <div class="row between"><h2>Особые условия · ${P.actions.length}</h2><button class="btn sm" data-act="add-action">+ Добавить</button></div>
+      <div class="hint">У карты может быть два хода. Игрок выбирает один, второй сгорает. Старые версии игры читают и сохраняют только основной ход. В поле характеристики введите id или <code>*</code> для выбора игроком.</div>
+      <datalist id="cat-ids"><option value="*">на выбор игрока</option>${P.categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</datalist>
+      ${P.actions.map((a, i) => `<div class="tcard">
+        <div class="row"><input class="input sm grow" data-path="actions.${i}.title" value="${esc(a.title)}" placeholder="Название карты" maxlength="120"><button class="btn xs ghost" data-act="del-action" data-i="${i}" title="Удалить">✕</button></div>
+        ${a.alternative ? '<b class="small">Основной ход</b>' : ''}
+        ${editActionMode(a, i, false)}
+        ${a.alternative ? `<div class="row between alt-heading"><b class="small">Второй ход</b><button class="btn xs ghost" data-act="del-alt" data-i="${i}">Убрать вариант</button></div>
+          ${editActionMode(a.alternative, i, true)}`
+          : `<button class="btn sm" data-act="add-alt" data-i="${i}">+ Второй ход</button>`}
+      </div>`).join('') || '<div class="muted small">Пока пусто</div>'}
+      ${P.actions.length ? '<div><button class="btn sm" data-act="add-action">+ Добавить</button></div>' : ''}
+    </div>`;
   }
 
   function renderCheck() {
@@ -423,6 +429,20 @@
       case 'add-item': E.pack[sectionKey()].push({ title: '', text: '' }); render(); saveDraft(); break;
       case 'del-item': E.pack[sectionKey()].splice(+el.dataset.i, 1); render(); saveDraft(); break;
       case 'add-action': P.actions.push({ title: '', text: '', effect: { type: 'manual' } }); render(); saveDraft(); break;
+      case 'add-alt': {
+        const i = Number(el.dataset.i);
+        P.actions[i].alternative = { text: '', effect: { type: 'manual' } };
+        render(); saveDraft();
+        $('[data-path="actions.' + i + '.alternative.text"]').focus();
+        break;
+      }
+      case 'del-alt': {
+        const a = P.actions[Number(el.dataset.i)];
+        confirmBox('Удалить второй ход? Основной ход останется.', 'Убрать', () => {
+          delete a.alternative; render(); saveDraft();
+        });
+        break;
+      }
       case 'del-action': P.actions.splice(+el.dataset.i, 1); render(); saveDraft(); break;
       case 'gen-char': {
         const pack = Core.normalizePack(E.pack);
@@ -435,7 +455,8 @@
         });
         const cat = m.catastrophes.length ? rnd(m.catastrophes) : null;
         const acts = m.actions.length ? [rnd(m.actions)] : [];
-        $('#char-preview').innerHTML = (rows.length ? `<dl class="preview-char">${rows.join('')}${acts.map((a) => `<dt>🃏 Особое условие</dt><dd><b>${esc(a.title)}</b> — ${esc(Core.expandTemplate(a.text))}</dd>`).join('')}</dl>` : '<div class="muted">Нет характеристик с картами</div>') +
+        const modes = a => [a, a.alternative].filter(Boolean).map(mode => esc(Core.expandTemplate(mode.text) || Core.EFFECTS[mode.effect.type]?.label)).join(' <b>или</b> ');
+        $('#char-preview').innerHTML = (rows.length ? `<dl class="preview-char">${rows.join('')}${acts.map((a) => `<dt>🃏 Особое условие</dt><dd><b>${esc(a.title)}</b> — ${modes(a)}</dd>`).join('')}</dl>` : '<div class="muted">Нет характеристик с картами</div>') +
           (cat ? `<div class="hint" style="margin-top:10px"><b style="color:var(--rust)">${esc(cat.title)}</b> — ${esc(Core.expandTemplate(cat.text))}</div>` : '');
         break;
       }
@@ -480,7 +501,8 @@
   content.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset.effect !== undefined) {
-      const a = E.pack.actions[+el.dataset.effect];
+      const card = E.pack.actions[+el.dataset.effect];
+      const a = el.dataset.second === '1' ? card.alternative : card;
       const def = Core.EFFECTS[el.value];
       const prev = a.effect || {};
       a.effect = { type: el.value };

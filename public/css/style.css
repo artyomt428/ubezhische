@@ -294,9 +294,38 @@ table.ptable { border-collapse: separate; border-spacing: 0; width: 100%; min-wi
 
 .mycards { display: grid; gap: 8px; }
 .action-card { border: 1px solid var(--line2); border-radius: 9px; padding: 10px; background: linear-gradient(180deg, #20242a, #1a1d21); }
-.action-card.used { opacity: .55; }
-.action-card .t { font-weight: 700; color: var(--accent); }
-.action-card .e { font-size: 11px; color: var(--info); margin-top: 3px; }
+.action-card.used { opacity: .7; order: 1; }
+.last-action {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; text-align: left;
+  background: transparent; border: 0; color: var(--accent); font: inherit; font-size: 13px;
+  padding: 6px 0; margin-top: 4px;
+}
+.last-action .icon { width: 16px; height: 16px; }
+.last-action:hover { text-decoration: underline; }
+.action-card .t { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; font-weight: 800; color: var(--accent); }
+.action-card.used .badge { margin-top: 8px; }
+.play-mode {
+  display: grid; width: 100%; gap: 4px; padding: 10px; cursor: pointer;
+  border-radius: 7px; border: 1px solid var(--line2); background: var(--bg2);
+  text-align: left; color: var(--text); font: inherit; font-size: 13px; overflow-wrap: anywhere;
+}
+.play-mode:enabled:hover { background: var(--accent-bg); border-color: var(--accent); }
+.play-mode:disabled { color: var(--muted); cursor: default; border-style: dashed; }
+.mode-head { display: flex; align-items: center; justify-content: space-between; font-weight: 800; color: var(--accent); }
+.play-mode:disabled .mode-head { color: var(--muted); }
+.mode-reason { color: var(--info); font-size: 12px; font-weight: 700; }
+.mode-or { text-align: center; text-transform: uppercase; font-size: 10px; letter-spacing: .1em; padding: 3px; color: var(--dim); }
+.act-chip.used { cursor: pointer; font-family: inherit; }
+#side-extra > * + * { margin-top: 10px; }
+.side-demand { display: none; }
+.demand { border-left: 3px solid var(--accent); background: var(--panel2); }
+.demand p { margin-block: 6px 12px; }
+.notes { border-color: var(--info); }
+.notes h2 { color: var(--info); }
+.note-list { max-height: 220px; overflow-y: auto; font-size: 13px; }
+.note-list > * + * { border-top: 1px solid var(--line2); margin-top: 8px; padding-top: 8px; }
+.edit-mode { display: grid; gap: 6px; }
+.alt-heading { padding-top: 8px; border-top: 1px solid var(--line2); color: var(--accent); }
 .result { border-left: 3px solid var(--danger); }
 .tally { display: grid; gap: 6px; margin-top: 8px; }
 .tally-row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 10px; align-items: center; font-size: 13px; }
@@ -324,6 +353,8 @@ table.ptable { border-collapse: separate; border-spacing: 0; width: 100%; min-wi
 .modal { grid-template-columns: minmax(0, 1fr); position: fixed; inset: 0; background: rgba(0, 0, 0, .6); display: grid; place-items: center; z-index: 50; padding: 18px; }
 .modal-box { background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; padding: 18px; width: min(460px, 100%); box-shadow: var(--shadow); max-height: 90vh; max-height: 90dvh; overscroll-behavior: contain; overflow: auto; }
 .modal-box h3 { margin-bottom: 6px; color: var(--accent); }
+.modal-box .hint { margin-top: 10px; }
+.modal-box .field > .picked-card { margin: 5px 0 0; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 60; pointer-events: none; }
 .toast { background: #2a2f35; border: 1px solid var(--line2); padding: 10px 16px; border-radius: 9px; box-shadow: var(--shadow); animation: pop .2s ease-out; max-width: 90vw; }
 .toast.err { border-color: rgba(230, 90, 80, .6); background: #3a2422; }
@@ -439,7 +470,11 @@ table.ptable { border-collapse: separate; border-spacing: 0; width: 100%; min-wi
   .plist .pname { min-width: 95px; }
   .plist .tools { margin-left: auto; }
   .side .small, .msg, .logline, .cell, .bcard, .act-chip { font-size: 14px; }
-  .action-card .e, .cell .detail { font-size: 13px; }
+  .side-demand { display: block; }
+  .last-action { min-height: 42px; }
+  .play-mode, .note-list { font-size: 14px; }
+  .act-chip.used { min-height: 42px; }
+  .cell .detail { font-size: 13px; }
   .mycards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); }
   .action-card { padding: 16px; }
   .action-card .t { font-size: 17px; margin-bottom: 6px; }

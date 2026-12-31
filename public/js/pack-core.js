@@ -32,7 +32,23 @@
     capacity: { label: 'Изменить вместимость', hint: 'Количество мест в бункере меняется на значение (+1, −1…)', category: false, targets: [], value: true },
     return_exiled: { label: 'Вернуть изгнанного', hint: 'Выбранный изгнанный игрок возвращается в игру', category: false, targets: ['exiled'] },
     reveal_bunker: { label: 'Открыть карту бункера', hint: 'Досрочно открывается следующая карта бункера', category: false, targets: [] },
-    new_catastrophe: { label: 'Сменить катастрофу', hint: 'Катастрофа заменяется другой из колоды', category: false, targets: [] }
+    new_catastrophe: { label: 'Сменить катастрофу', hint: 'Катастрофа заменяется другой из колоды', category: false, targets: [] },
+    peek: { label: 'Подсмотреть карту', hint: 'Только вы увидите скрытую карту другого игрока', category: true, targets: ['chosen'] },
+    confide: { label: 'Доверить тайну', hint: 'Показать свою скрытую карту только одному игроку', category: true, targets: ['chosen'] },
+    peek_action: { label: 'Проверить руку', hint: 'Втайне узнать одно случайное несыгранное действие другого игрока', targets: ['chosen'] },
+    scout: { label: 'Разведать бункер', hint: 'Узнать следующую закрытую карту бункера, не открывая её для других', targets: [] },
+    forecast: { label: 'Предвидеть угрозу', hint: 'Заранее узнать одну из реальных угроз финала', targets: [] },
+    copy: { label: 'Скопировать карту', hint: 'Заменить свою карту открытой копией чужой. Оригинал останется у владельца', category: true, targets: ['chosen'] },
+    exchange: { label: 'Обмен двух игроков', hint: 'Два других игрока обменяются картами в открытую', category: true, targets: ['chosen'], pair: true },
+    steal: { label: 'Забрать действие', hint: 'Забрать в свою руку случайное несыгранное действие выбранного игрока', targets: ['chosen', 'exiled'] },
+    renovate: { label: 'Перестроить бункер', hint: 'Заменить одну открытую карту бункера на новую из колоды', targets: [] },
+    silence: { label: 'Отобрать голос', hint: 'Лишить другого игрока права голоса до подсчёта. Его голос будет удалён', targets: ['chosen'], phase: 'voting' },
+    duel: { label: 'Дуэль', hint: 'Оставить двух кандидатов из трёх или более. Голоса за остальных сбросятся', targets: ['chosen'], pair: true, phase: 'voting' },
+    shield: { label: 'Снять один голос', hint: 'Вычесть один голос против выбранного кандидата при этом подсчёте', targets: ['chosen'], phase: 'voting' },
+    open_vote: { label: 'Открытое голосование', hint: 'До подсчёта все видят текущий выбор каждого проголосовавшего', targets: [], phase: 'voting' },
+    survey: { label: 'Тайный подсчёт', hint: 'Только вы увидите текущие итоги без имён голосующих', targets: [], phase: 'voting' },
+    rescue: { label: 'Уступить место', hint: 'На итогах голосования вернуть изгнанного вместо себя', targets: ['exiled'], phase: 'result' },
+    ultimatum: { label: 'Ультиматум', hint: 'Соперник должен открыть карту до ближайшего голосования или пропустить его', category: true, targets: ['chosen'] }
   };
 
   // ---------- утилиты ----------
@@ -109,7 +125,7 @@
     e = e && typeof e === 'object' ? e : {};
     var type = str(e.type, 30) || 'manual';
     var out = { type: type };
-    var def = EFFECTS[type];
+    var def = Object.prototype.hasOwnProperty.call(EFFECTS, type) && EFFECTS[type];
     if (!def) return out; // неизвестный тип — validatePack сообщит
     if (def.category) out.category = str(e.category, 40) || '*';
     if (def.targets.length) {
@@ -122,6 +138,11 @@
   function normAction(a) {
     if (!a || typeof a !== 'object') return null;
     var act = { title: str(a.title, LIMITS.title), text: str(a.text, LIMITS.text), effect: normEffect(a.effect) };
+    // Основной ход остаётся картой v1. Второй ход необязателен и не вкладывается рекурсивно.
+    var alt = a.alternative;
+    if (alt && typeof alt === 'object' && alt.effect) {
+      act.alternative = { text: str(alt.text, LIMITS.text), effect: normEffect(alt.effect) };
+    }
     return act.title || act.text ? act : null;
   }
   function list(arr, fn) {
@@ -179,10 +200,16 @@
     });
     pack.actions.forEach(function (a, i) {
       var label = '«' + (a.title || ('#' + (i + 1))) + '»';
-      var def = EFFECTS[a.effect.type];
-      if (!def) { errors.push('Особое условие ' + label + ': неизвестный эффект «' + a.effect.type + '»'); return; }
-      if (def.category && a.effect.category !== '*' && !seen[a.effect.category])
-        warnings.push('Особое условие ' + label + ': характеристики «' + a.effect.category + '» нет в этом паке (сработает, только если она есть в другом выбранном паке)');
+      [a, a.alternative].forEach(function (mode, index) {
+        if (!mode) return;
+        var e = mode.effect, prefix = 'Особое условие ' + label + (index ? ' (второй ход)' : '');
+        if (!Object.prototype.hasOwnProperty.call(EFFECTS, e.type)) {
+          errors.push(prefix + ': неизвестный эффект «' + e.type + '»'); return;
+        }
+        if (index && e.type === 'manual' && !mode.text) errors.push(prefix + ': опишите действие');
+        if (EFFECTS[e.type].category && e.category !== '*' && !seen[e.category])
+          warnings.push(prefix + ': характеристики «' + e.category + '» нет в этом паке (сработает, только если она есть в другом выбранном паке)');
+      });
     });
     var total = pack.categories.reduce(function (s, c) { return s + c.cards.length; }, 0) +
       pack.catastrophes.length + pack.bunker.length + pack.actions.length + pack.threats.length;
@@ -234,7 +261,8 @@
     if (!def || effect.type === 'manual') return '';
     var parts = [def.label];
     if (def.category) parts.push(effect.category === '*' ? 'характеристика на выбор' : (catName ? catName(effect.category) : effect.category));
-    if (effect.target && def.targets.length > 1 || effect.target === 'chosen' || effect.target === 'exiled') parts.push(TARGETS[effect.target].toLowerCase());
+    if (def.pair) parts.push('два игрока');
+    else if (effect.target && def.targets.length > 1 || effect.target === 'chosen' || effect.target === 'exiled') parts.push(TARGETS[effect.target].toLowerCase());
     if (def.value) parts.push((effect.value > 0 ? '+' : '') + effect.value);
     return parts.join(' · ');
   }
@@ -273,9 +301,13 @@
     section('catastrophes', 'catastrophe', pack.catastrophes);
     section('bunker', 'card', pack.bunker);
     L.push('  <actions>');
+    function effectAttrs(e, title) {
+      return attrs({ title: title, effect: e.type, category: e.category, target: e.target, value: e.value });
+    }
     pack.actions.forEach(function (a) {
-      var e = a.effect || {};
-      L.push('    <action' + attrs({ title: a.title, effect: e.type, category: e.category, target: e.target, value: e.value }) + '>' + escXml(a.text) + '</action>');
+      var alt = a.alternative;
+      var second = alt ? '<alternative' + effectAttrs(alt.effect) + '>' + escXml(alt.text) + '</alternative>' : '';
+      L.push('    <action' + effectAttrs(a.effect || {}, a.title) + '>' + escXml(a.text) + second + '</action>');
     });
     L.push('  </actions>');
     section('threats', 'threat', pack.threats);
@@ -342,6 +374,9 @@
     var r = parseXML(src);
     if (r.name !== 'pack') throw new Error('XML: корневой элемент должен быть <pack>');
     function t(name) { var c = child(r, name); return c ? c.text : (r.attrs[name] || ''); }
+    function actionMode(a) {
+      return { text: a.text, effect: { type: a.attrs.effect, category: a.attrs.category, target: a.attrs.target, value: a.attrs.value } };
+    }
     function textCards(sectionName, itemName) {
       return kids(child(r, sectionName), itemName).map(function (k) { return { title: k.attrs.title, text: k.text }; });
     }
@@ -357,7 +392,10 @@
       catastrophes: textCards('catastrophes', 'catastrophe'),
       bunker: textCards('bunker', 'card'),
       actions: kids(child(r, 'actions'), 'action').map(function (a) {
-        return { title: a.attrs.title, text: a.text, effect: { type: a.attrs.effect, category: a.attrs.category, target: a.attrs.target, value: a.attrs.value } };
+        var card = actionMode(a), alt = child(a, 'alternative');
+        card.title = a.attrs.title;
+        if (alt) card.alternative = actionMode(alt);
+        return card;
       }),
       threats: textCards('threats', 'threat')
     };

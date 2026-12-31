@@ -5,6 +5,7 @@
  */
 const crypto = require('crypto');
 const Core = require('../public/js/pack-core.js');
+const ActionRules = require('../public/js/action-rules.js');
 
 const DEFAULT_SETTINGS = {
   packs: [],
@@ -230,7 +231,6 @@ class Room {
       actionDeck: new Deck(merged.actions),
       catastropheDeck: new Deck(merged.catastrophes),
       bunkerDeck: new Deck(merged.bunker),
-      threatPool: merged.threats,
       participants: ids,
       ps: {},
       round: 0,
@@ -242,23 +242,26 @@ class Room {
       vote: null,
       result: null,
       pendingRevote: null,
-      threats: [],
+      // Прогноз видит настоящую угрозу. До финала массив не выдаётся в общем состоянии.
+      threats: shuffle(merged.threats.slice()).slice(0, s.threats).map(t => ({ title: expand(t.title), text: expand(t.text) })),
       catastrophe: null,
       bunker: []
     };
     for (const c of merged.categories) g.decks[c.id] = new Deck(c.cards);
     g.catastrophe = this.drawText(g.catastropheDeck) || { title: 'Неизвестная катастрофа', text: 'Мир за стенами бункера больше не пригоден для жизни.' };
     // карты бункера: по одной на раунд, без повторов
-    g.bunker = shuffle(merged.bunker.slice()).slice(0, s.rounds).map((b) => ({ title: expand(b.title), text: expand(b.text), revealed: false }));
+    g.bunker = shuffle(merged.bunker.slice()).slice(0, s.rounds).map((b) => ({ id: uid('b'), title: expand(b.title), text: expand(b.text), revealed: false }));
     for (const pid of ids) {
       const cards = [];
       for (const c of g.cats) for (let k = 0; k < c.count; k++) cards.push(this.makeCard(c.id));
       const actions = [];
       for (let k = 0; k < s.actionsPerPlayer && merged.actions.length; k++) {
         const a = g.actionDeck.draw();
-        actions.push({ id: uid('a'), title: expand(a.title), text: expand(a.text), effect: { ...a.effect }, used: false });
+        const card = { id: uid('a'), title: expand(a.title), text: expand(a.text), effect: { ...a.effect }, used: false };
+        if (a.alternative) card.alternative = { text: expand(a.alternative.text), effect: { ...a.alternative.effect } };
+        actions.push(card);
       }
-      g.ps[pid] = { alive: true, cards, actions, exiledRound: 0 };
+      g.ps[pid] = { alive: true, cards, actions, exiledRound: 0, notes: [], demand: null };
     }
     g.plan = Core.planVotes(ids.length - g.capacity, s.rounds, s);
     this.chat.push({ id: uid('m'), system: true, text: '— Новая партия —', ts: Date.now() });
@@ -339,6 +342,7 @@ class Room {
   }
   doReveal(pid, card, auto) {
     card.revealed = true;
+    this.resolveDemand(pid);
     this.addLog(`${this.name(pid)} раскрывает «${this.catName(card.cat)}»: ${card.text}${auto ? ' (автоматически)' : ''}`);
   }
   autoReveal(pid) {
@@ -384,27 +388,34 @@ class Room {
     const g = this.g;
     const alive = this.aliveIds();
     g.result = null;
-    g.vote = { candidates: restrict ? restrict.filter((id) => g.ps[id].alive) : alive.slice(), votes: {}, revote: !!restrict, immune: [], double: [] };
+    const muted = alive.filter(id => g.ps[id].demand);
+    for (const id of muted) g.ps[id].demand = null;
+    g.vote = {
+      id: uid('v'), candidates: restrict ? restrict.filter((id) => g.ps[id].alive) : alive.slice(),
+      votes: {}, revote: !!restrict, immune: [], double: [], muted, shield: [], open: false
+    };
     this.phase = 'voting';
+    if (muted.length) this.addLog('Пропускают голосование после ультиматума: ' + muted.map(id => this.name(id)).join(', '));
+    if (!alive.some(id => this.canVote(id))) return this.tally();
     this.addLog(restrict ? `Повторное голосование: ${g.vote.candidates.map((id) => this.name(id)).join(', ')}` : 'Голосование началось');
     this.setTimer(this.settings.voteTime, () => this.tally());
   }
   canVote(pid) {
     const v = this.g.vote;
-    return this.g.ps[pid].alive && v.candidates.some((c) => c !== pid && !v.immune.includes(c));
+    return this.g.ps[pid].alive && !v.muted.includes(pid) && v.candidates.some((c) => c !== pid && !v.immune.includes(c));
   }
   castVote(pid, target) {
     if (this.phase !== 'voting') fail('Сейчас нет голосования');
     const g = this.g, v = g.vote;
     if (!g.ps[pid] || !g.ps[pid].alive) fail('Голосуют только игроки в бункере');
+    if (v.muted.includes(pid)) fail('Вы пропускаете это голосование');
     if (target === pid) fail('Нельзя голосовать против себя');
     if (!v.candidates.includes(target)) fail('Этот игрок не участвует в голосовании');
     if (v.immune.includes(target)) fail('У этого игрока иммунитет');
     v.votes[pid] = target;
     if (this.aliveIds().every((id) => v.votes[id] || !this.canVote(id))) this.tally();
   }
-  tally() {
-    if (this.phase !== 'voting') fail('Сейчас нет голосования');
+  voteCounts() {
     const g = this.g, v = g.vote;
     const counts = new Map();
     for (const [voter, target] of Object.entries(v.votes)) {
@@ -415,10 +426,19 @@ class Room {
       e.votes += v.double.includes(voter) ? 2 : 1;
       e.voters.push(voter);
     }
-    const tally = [...counts.values()].sort((a, b) => b.votes - a.votes);
+    for (const id of v.shield) {
+      const entry = counts.get(id);
+      if (entry) { entry.votes--; entry.shielded = true; }
+    }
+    return [...counts.values()].sort((a, b) => b.votes - a.votes);
+  }
+  tally() {
+    if (this.phase !== 'voting') fail('Сейчас нет голосования');
+    const g = this.g, v = g.vote;
+    const tally = this.voteCounts();
     const result = { tally, exiled: null, tie: null, note: '', round: g.round };
     const done = () => { g.done[g.round] = (g.done[g.round] || 0) + 1; };
-    if (!tally.length) { result.note = 'Голосов нет — никто не изгнан'; done(); }
+    if (!tally.length || !tally[0].votes) { result.note = 'Голосов нет — никто не изгнан'; done(); }
     else {
       const top = tally.filter((e) => e.votes === tally[0].votes).map((e) => e.id);
       if (top.length === 1) { result.exiled = top[0]; done(); }
@@ -437,6 +457,7 @@ class Room {
   }
   exile(pid) {
     const ps = this.g.ps[pid];
+    ps.demand = null;
     ps.alive = false;
     ps.exiledRound = this.g.round;
     if (this.settings.revealOnExile) ps.cards.forEach((c) => { c.revealed = true; });
@@ -457,7 +478,7 @@ class Room {
     g.turn = null; g.vote = null; g.pendingRevote = null;
     for (const ps of Object.values(g.ps)) ps.cards.forEach((c) => { c.revealed = true; });
     g.bunker.forEach((b) => { b.revealed = true; });
-    g.threats = shuffle(g.threatPool.slice()).slice(0, this.settings.threats).map((t) => ({ title: expand(t.title), text: expand(t.text) }));
+    for (const ps of Object.values(g.ps)) ps.demand = null;
     const alive = this.aliveIds().map((id) => this.name(id));
     this.addLog(`Игра окончена. В бункере: ${alive.join(', ') || 'никого'}`);
   }
@@ -470,6 +491,151 @@ class Room {
   }
 
   // ================= особые условия =================
+  // Побочные раскрытия не расходуют обычный ход, но нельзя требовать больше карт, чем осталось.
+  syncReveals() {
+    const pid = this.currentTurnPid();
+    if (pid) {
+      const t = this.g.turn;
+      t.required = Math.min(t.required, t.revealed + this.hiddenCards(pid).length);
+    }
+    for (const id of this.aliveIds()) this.resolveDemand(id);
+  }
+
+  resolveDemand(pid) {
+    const p = this.g.ps[pid], d = p.demand;
+    if (d && p.cards.filter(c => c.cat === d.cat && c.revealed).length > d.openBefore) {
+      p.demand = null;
+      this.addLog(this.name(pid) + ' выполнил ультиматум и сохранил голос');
+    }
+  }
+
+  // В старых паках у игрока может быть до пяти карт одной категории.
+  // Без id сохраняем выбор первой карты. Устаревший id не заменяем другой картой.
+  selectedCard(cards, cat, revealed, cardId) {
+    const card = cards.find(c => c.cat === cat && (revealed === undefined || c.revealed === revealed) &&
+      (cardId === undefined || c.id === cardId));
+    if (!card) fail('Карта изменилась. Выберите её заново');
+    return card;
+  }
+
+  answerDemand(pid, demandId, cardId) {
+    const p = this.g && this.g.ps[pid];
+    if (!p || !p.alive || !p.demand || p.demand.id !== demandId) fail('Этот ультиматум уже не действует');
+    const card = this.selectedCard(p.cards, p.demand.cat, false, cardId);
+    this.doReveal(pid, card, false);
+    this.syncReveals();
+  }
+
+  nextBunkerCard() {
+    const g = this.g;
+    // Не заменяем комнату ею же. За два прохода посмотрим и остаток, и всю следующую стопку.
+    for (let i = 0; i < g.bunkerDeck.items.length * 2; i++) {
+      const c = this.drawText(g.bunkerDeck);
+      if (!g.bunker.some(b => c.title === b.title && c.text === b.text)) return { ...c, id: uid('b'), revealed: true };
+    }
+    fail('Все карты бункера уже открыты');
+  }
+
+  swapCards(left, right, cat) {
+    const x = this.g.ps[left].cards, y = this.g.ps[right].cards;
+    const i = x.findIndex(c => c.cat === cat), j = y.findIndex(c => c.cat === cat);
+    if (i < 0 || j < 0) fail('У одного из игроков нет такой карты');
+    [x[i], y[j]] = [y[j], x[i]];
+    x[i].revealed = y[j].revealed = true;
+    return this.name(left) + ' и ' + this.name(right) + ' меняются картами «' + this.catName(cat) + '»: «' + x[i].text + '» ↔ «' + y[j].text + '»';
+  }
+
+  // Сервер повторно проверяет выбранные параметры по актуальному состоянию, а не по снимку открытой формы.
+  playSpecial(pid, action, eff, cat, target, opts) {
+    const g = this.g, me = g.ps[pid], v = g.vote;
+    const plan = ActionRules.plan(this.view(pid), eff);
+    if (plan.reason) fail(plan.reason);
+    const option = plan.options.find(o => o.category === cat);
+    if (!option) fail('Эта характеристика сейчас недоступна');
+    if (target && !option.targets.includes(target)) fail('Выберите подходящего игрока');
+    const second = opts.secondTarget;
+    if (Core.EFFECTS[eff.type].pair && (target === second || !option.targets.includes(second))) {
+      fail('Выберите двух разных игроков');
+    }
+
+    const other = g.ps[target], tn = target && this.name(target);
+    const note = (to, text) => {
+      const notes = g.ps[to].notes;
+      notes.push({ round: g.round, title: action.title, text });
+      if (notes.length > 60) notes.shift();
+    };
+    const describe = card => card.text + (card.detail ? ' — ' + card.detail : '');
+    switch (eff.type) {
+      case 'peek':
+      case 'confide': {
+        const send = eff.type === 'confide';
+        const owner = send ? pid : target;
+        const card = this.selectedCard(g.ps[owner].cards, cat, false, send ? opts.cardId : undefined);
+        note(send ? target : pid, this.name(owner) + ' · ' + this.catName(cat) + ' — ' + describe(card));
+        return send ? 'личное сообщение для ' + tn : 'тайная проверка игрока ' + tn;
+      }
+      case 'peek_action':
+      case 'steal': {
+        const hand = other.actions.filter(a => !a.used);
+        const card = hand[rand(hand.length)];
+        if (eff.type === 'peek_action') {
+          note(pid, tn + ' · ' + card.title + ' — ' + card.text + (card.alternative ? ' / ' + card.alternative.text : ''));
+          return 'подсмотрено действие игрока ' + tn;
+        }
+        other.actions.splice(other.actions.indexOf(card), 1);
+        me.actions.push({ ...card, id: uid('a') });
+        return 'забирает случайное действие у ' + tn;
+      }
+      case 'scout':
+      case 'forecast': {
+        const card = eff.type === 'scout' ? g.bunker.find(b => !b.revealed) : g.threats[0];
+        note(pid, card.title + ' — ' + card.text);
+        return 'получена личная подсказка';
+      }
+      case 'copy': {
+        const source = this.selectedCard(other.cards, cat, true, opts.cardId);
+        const replace = this.selectedCard(me.cards, cat, undefined, opts.replaceId);
+        me.cards[me.cards.indexOf(replace)] = { ...source, id: uid('c') };
+        return 'копирует у ' + tn + ' «' + this.catName(cat) + '»: ' + source.text;
+      }
+      case 'exchange': return this.swapCards(target, second, cat);
+      case 'renovate': {
+        const i = g.bunker.findIndex(b => b.revealed && b.id === opts.bunkerId);
+        if (i < 0) fail('Выберите открытую карту бункера');
+        const old = g.bunker[i];
+        g.bunker[i] = this.nextBunkerCard();
+        return 'перестройка: «' + old.title + '» → «' + g.bunker[i].title + '»';
+      }
+      case 'ultimatum':
+        other.demand = { id: uid('d'), cat, by: pid, openBefore: other.cards.filter(c => c.cat === cat && c.revealed).length };
+        return tn + ' открывает «' + this.catName(cat) + '» до ближайшего голосования или пропускает его';
+      case 'silence':
+        v.muted.push(target);
+        delete v.votes[target];
+        return tn + ' пропускает это голосование';
+      case 'duel':
+        v.duel = true;
+        v.candidates = [target, second];
+        for (const id of Object.keys(v.votes)) if (!v.candidates.includes(v.votes[id])) delete v.votes[id];
+        return 'дуэль: ' + tn + ' и ' + this.name(second);
+      case 'shield':
+        v.shield.push(target);
+        return 'на один голос меньше против ' + tn;
+      case 'open_vote':
+        v.open = true;
+        return 'до подсчёта виден каждый голос';
+      case 'survey':
+        note(pid, 'На момент проверки: ' + this.voteCounts().map(e => this.name(e.id) + ' — ' + e.votes).join(', '));
+        return 'тайно проверяет промежуточный счёт';
+      case 'rescue':
+        this.exile(pid);
+        other.alive = true;
+        other.exiledRound = 0;
+        return 'уступает своё место игроку ' + tn;
+      default: fail('Неизвестный эффект');
+    }
+  }
+
   useAction(pid, actionId, opts = {}) {
     if (!ACTION_PHASES.includes(this.phase)) fail('Сейчас нельзя использовать особые условия');
     const g = this.g, me = g.ps[pid];
@@ -478,9 +644,16 @@ class Room {
     const a = me.actions.find((x) => x.id === actionId);
     if (!a) fail('Карта не найдена');
     if (a.used) fail('Эта карта уже использована');
-    const eff = a.effect || { type: 'manual' };
-    const def = Core.EFFECTS[eff.type] || Core.EFFECTS.manual;
-    if (def.phase && def.phase !== this.phase) fail('Эту карту можно сыграть только во время голосования');
+    const modeIndex = opts.mode === undefined ? 0 : opts.mode;
+    if (modeIndex !== 0 && (modeIndex !== 1 || !a.alternative)) fail('Такого варианта у карты нет');
+    const play = modeIndex ? a.alternative : a;
+    const eff = play.effect || { type: 'manual' };
+    const def = Core.EFFECTS[eff.type];
+    if (!def) fail('Неизвестный эффект');
+    if (opts.voteId && opts.voteId !== g.vote?.id) fail('Это голосование уже завершено');
+    if (def.phase && def.phase !== this.phase) {
+      fail(def.phase === 'result' ? 'Дождитесь итога голосования' : 'Эту карту можно сыграть только во время голосования');
+    }
 
     let cat = null;
     if (def.category) {
@@ -492,12 +665,12 @@ class Room {
     if (mode === 'self') target = pid;
     if (mode === 'chosen') {
       target = opts.target;
-      if (!g.ps[target] || !g.ps[target].alive) fail('Выберите игрока в бункере');
+      if (typeof target !== 'string' || !g.participants.includes(target) || !g.ps[target] || !g.ps[target].alive) fail('Выберите игрока в бункере');
       if (target === pid && ['swap', 'reveal'].includes(eff.type)) fail('Выберите другого игрока');
     }
     if (mode === 'exiled') {
       target = opts.target;
-      if (!g.ps[target] || g.ps[target].alive) fail('Выберите изгнанного игрока');
+      if (typeof target !== 'string' || !g.participants.includes(target) || g.ps[target].alive) fail('Выберите изгнанного игрока');
     }
     const cn = cat ? `«${this.catName(cat)}»` : '';
     const tn = target ? this.name(target) : '';
@@ -518,16 +691,9 @@ class Room {
         desc = mode === 'all' ? `у всех заменены карты ${cn}` : `заменена карта ${cn} у ${tn}`;
         break;
       }
-      case 'swap': {
-        const mine = me.cards.findIndex((c) => c.cat === cat);
-        const theirs = g.ps[target].cards.findIndex((c) => c.cat === cat);
-        if (mine < 0 || theirs < 0) fail('У одного из игроков нет такой карты');
-        const x = me.cards[mine], y = g.ps[target].cards[theirs];
-        x.revealed = true; y.revealed = true;
-        me.cards[mine] = y; g.ps[target].cards[theirs] = x;
-        desc = `обмен картами ${cn} с ${tn}: теперь «${y.text}» ↔ «${x.text}»`;
+      case 'swap':
+        desc = this.swapCards(pid, target, cat);
         break;
-      }
       case 'reveal': {
         const targets = mode === 'all' ? this.aliveIds() : [target];
         const opened = [];
@@ -575,13 +741,9 @@ class Room {
       case 'reveal_bunker': {
         let b = g.bunker.find((x) => !x.revealed);
         if (!b) {
-          const used = new Set(g.bunker.map((x) => x.title + '|' + x.text));
-          for (let i = 0; i < 20 && !b; i++) {
-            const c = this.drawText(g.bunkerDeck);
-            if (c && !used.has(c.title + '|' + c.text)) { b = c; g.bunker.push(b); }
-          }
+          b = this.nextBunkerCard();
+          g.bunker.push(b);
         }
-        if (!b) fail('Все карты бункера уже открыты');
         b.revealed = true;
         desc = `открыта карта бункера «${b.title}»`;
         break;
@@ -597,11 +759,16 @@ class Room {
         desc = `новая катастрофа — «${c.title}»`;
         break;
       }
-      default:
-        break;
+      case 'manual': desc = play.text; break;
+      default: desc = this.playSpecial(pid, a, eff, cat, target, opts);
     }
+    this.syncReveals();
+    // В журнал и другим игрокам уходит только выбранный вариант.
+    if (modeIndex === 1) { a.text = play.text; a.effect = eff; }
+    delete a.alternative;
     a.used = true;
     a.usedRound = g.round;
+    g.lastAction = { id: a.id, by: pid, title: a.title, round: g.round };
     this.addLog(`${this.name(pid)} играет особое условие «${a.title}»${desc ? ': ' + desc : ''}`);
     // если голосование уже фактически завершено (например, после иммунитета) — подводим итог
     if (this.phase === 'voting') {
@@ -618,6 +785,7 @@ class Room {
     const host = () => { if (!isHost) fail('Это может сделать только ведущий'); };
     switch (msg.t) {
       case 'chat': this.addChat(pid, msg.text); break;
+      case 'answerDemand': this.answerDemand(pid, msg.demandId, msg.cardId); break;
       case 'settings': host(); this.setSettings(msg.settings); break;
       case 'roomPack': host(); this.addRoomPack(msg.pack); break;
       case 'start': host(); this.start(); break;
@@ -691,7 +859,10 @@ class Room {
       plan: g.plan,
       cats: g.cats,
       catastrophe: g.catastrophe,
-      bunker: g.bunker.filter((b) => b.revealed).map(({ title, text }) => ({ title, text })),
+      bunker: g.bunker.filter((b) => b.revealed).map(({ id, title, text }) => ({ id, title, text })),
+      threatCount: g.threats.length,
+      notes: g.ps[pid] ? g.ps[pid].notes.slice() : [],
+      lastAction: g.lastAction || null,
       bunkerHidden: g.bunker.filter((b) => !b.revealed).length,
       participants: g.participants.map((id) => {
         const ps = g.ps[id], own = id === pid;
@@ -699,11 +870,12 @@ class Room {
           id,
           alive: ps.alive,
           exiledRound: ps.exiledRound,
+          demand: ps.demand && { id: ps.demand.id, cat: ps.demand.cat, by: ps.demand.by },
           cards: ps.cards.map((c) => (c.revealed || own
             ? { id: c.id, cat: c.cat, text: c.text, detail: c.detail, revealed: c.revealed }
             : { id: c.id, cat: c.cat, revealed: false })),
           actions: ps.actions.map((a) => (a.used || own
-            ? { id: a.id, title: a.title, text: a.text, effect: a.effect, used: a.used }
+            ? { id: a.id, title: a.title, text: a.text, effect: a.effect, used: a.used, ...(a.alternative ? { alternative: a.alternative } : {}) }
             : { id: a.id, used: false }))
         };
       }),
@@ -712,8 +884,9 @@ class Room {
         index: g.turn.index, order: g.turn.order, mustCats: this.mustRevealCats()
       } : null,
       vote: this.phase === 'voting' && v ? {
-        candidates: v.candidates, immune: v.immune, double: v.double, revote: v.revote,
+        id: v.id, candidates: v.candidates, immune: v.immune, double: v.double, revote: v.revote,
         voted: Object.keys(v.votes), myVote: v.votes[pid] || null,
+        muted: v.muted, shield: v.shield, duel: !!v.duel, ...(v.open ? { ballots: { ...v.votes } } : {}),
         voters: this.aliveIds().filter((id) => this.canVote(id))
       } : null,
       result: this.phase === 'result' || this.phase === 'final' ? g.result : null,
